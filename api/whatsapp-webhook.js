@@ -432,16 +432,33 @@ async function showProductList(env, to, ctx, page = 0) {
   await saveState(env, to, 'awaiting_menu_choice', { ...ctx, productPage: page });
 }
 
+// Product card like the big apps: photo on top, price, and the two most
+// common sizes as one-tap buttons. "Other sizes" opens the full list.
+function quickSizes(p) {
+  const u = unitOf(p);
+  if (u === 'egg') return [12, 30];
+  if (u === 'kg' && p.category === 'garden') return [5, 10];
+  if (u === 'kg') return [1, 0.5];
+  return [1, 2];
+}
 async function showProduct(env, to, ctx, p) {
   const lang = ctx.lang || 'en';
-  if (PHOTOS[p.slug]) {
-    await sendMessage(env, to, { type: 'image', image: { link: `${SITE}/product/wa/${PHOTOS[p.slug]}.jpg`, caption: `*${pName(lang, p)}*\n${rupees(p.price)}/${p.unit}${p.short_desc ? `\n${p.short_desc}` : ''}` } });
-  }
+  const body = t(lang, 'card_body', { name: pName(lang, p), price: rupees(p.price), unit: p.unit, desc: p.short_desc ? `\n${p.short_desc}` : '' });
+  const buttons = [
+    ...quickSizes(p).map((q) => ({ id: `qty:${q}`, title: `${qtyLabel(p, q).replace(/ \(.*\)$/, '')} · ${rupees(p.price * q)}` })),
+    { id: 'qty:more', title: t(lang, 'b_more_sizes') },
+  ];
+  const interactive = { type: 'button', body: { text: body }, action: { buttons: buttons.map((b) => ({ type: 'reply', reply: { id: b.id, title: [...b.title].slice(0, 20).join('') } })) } };
+  if (PHOTOS[p.slug]) interactive.header = { type: 'image', image: { link: `${SITE}/product/wa/${PHOTOS[p.slug]}.jpg` } };
+  await sendMessage(env, to, { type: 'interactive', interactive });
+  await saveState(env, to, 'awaiting_qty', { ...ctx, pendingProduct: p, pendingQty: null });
+}
+
+async function showMoreSizes(env, to, ctx, p) {
+  const lang = ctx.lang || 'en';
   const rows = qtyOptions(p).map((q) => ({ id: `qty:${q}`, title: qtyLabel(p, q), description: rupees(p.price * q) }));
   rows.push({ id: 'qty:other', title: t(lang, 'other_amount'), description: t(lang, 'other_amount_d') });
-  const head = PHOTOS[p.slug] ? '' : `*${pName(lang, p)}*\n${rupees(p.price)}/${p.unit}\n\n`;
-  await sendList(env, to, `${head}${t(lang, 'qty_ask')}`, t(lang, 'choose_qty'), rows);
-  await saveState(env, to, 'awaiting_qty', { ...ctx, pendingProduct: p, pendingQty: null });
+  await sendList(env, to, t(lang, 'qty_ask'), t(lang, 'choose_qty'), rows);
 }
 
 async function askCut(env, to, ctx, p, qty) {
@@ -459,8 +476,8 @@ async function addToCart(env, to, ctx, p, qty, cut) {
   await sendButtons(env, to,
     t(lang, 'added', { label, name: item.displayName + (cut ? ` (${cut})` : ''), price: rupees(lineTotal(item)), lines: cartLines(cart), sub: rupees(cartSubtotal(cart)) }),
     [
-      { id: 'more_yes', title: t(lang, 'b_add_more') },
       { id: 'more_no', title: t(lang, 'b_checkout') },
+      { id: 'more_yes', title: t(lang, 'b_add_more') },
       { id: 'cart_clear', title: t(lang, 'b_clear') },
     ]);
   await saveState(env, to, 'awaiting_more_items', { ...ctx, cart, pendingProduct: null, pendingQty: null });
@@ -554,47 +571,150 @@ async function askLanguage(env, to) {
   await saveState(env, to, 'awaiting_lang', {});
 }
 
-// Last real order of this number, priced again at today's prices.
-async function lastOrderCart(env, to, lang) {
-  const rows = await sbGet(env, `/rest/v1/orders?customer->>phone=eq.${encodeURIComponent(to)}&status=not.in.(cancelled,pending,amount_mismatch)&select=items&order=placed_at.desc&limit=1`);
-  const items = rows[0]?.items;
-  if (!Array.isArray(items) || !items.length) return null;
+// Last real order of this number (cart priced again at today's prices,
+// plus the delivery details used), for the 1-tap re-order.
+async function lastOrder(env, to, lang) {
+  const rows = await sbGet(env, `/rest/v1/orders?customer->>phone=eq.${encodeURIComponent(to)}&status=not.in.(cancelled,pending,amount_mismatch)&select=items,customer,payment&order=placed_at.desc&limit=1`);
+  const o = rows[0];
+  if (!o || !Array.isArray(o.items) || !o.items.length) return null;
   const products = await sbGet(env, `/rest/v1/products?select=slug,name,name_te,price,unit,category,in_stock&active=eq.true`);
   const bySlug = {}; const byName = {};
   for (const p of products) { bySlug[p.slug] = p; byName[p.name.toLowerCase()] = p; }
   const cart = [];
-  for (const it of items) {
+  for (const it of o.items) {
     const base = String(it.name || '').split(' · ')[0].toLowerCase();
     const p = (it.slug && bySlug[it.slug]) || byName[base];
     if (!p || p.in_stock === false || !(Number(it.qty) > 0)) continue;
     cart.push({ slug: p.slug, name: p.name, displayName: pName(lang, p), price: Number(p.price), unit: p.unit, qty: Number(it.qty), label: qtyLabel(p, Number(it.qty)), ...(it.cut ? { cut: it.cut } : {}) });
   }
-  return cart.length ? cart : null;
+  if (!cart.length) return null;
+  const c = o.customer || {}; const a = c.address || {};
+  let area = null;
+  const areaName = a.area || c.area;
+  if (areaName) {
+    const ar = await sbGet(env, `/rest/v1/delivery_areas?name=eq.${encodeURIComponent(areaName)}&active=eq.true&select=id,name,delivery_fee&limit=1`);
+    area = ar[0] || null;
+  }
+  return {
+    cart, area,
+    name: c.name || '', address: a.flat || (typeof a === 'string' ? a : ''),
+    geo: a.lat ? { lat: a.lat, lng: a.lng } : null,
+    slot: c.slot || SLOTS.slot_m,
+    online: o.payment !== 'cod',
+  };
 }
 
-async function startOrder(env, to, langHint) {
+function detectLang(text) { return /[ఀ-౿]/.test(String(text || '')) ? 'te' : 'en'; }
+
+async function startOrder(env, to, langHint, ctxIn) {
   const known = await getCustomer(env, to);
-  const lang = langHint || known?.lang || null;
-  if (!lang) return askLanguage(env, to);
+  let lang = langHint || known?.lang || null;
+  if (!lang) {
+    // No "choose language" step: Telugu letters in their first message → Telugu.
+    lang = detectLang(ctxIn && ctxIn.firstText);
+    await setLang(env, to, lang);
+  }
   const win = await getOpenWindow(env);
   if (!win) {
     await sendText(env, to, t(lang, 'closed'));
     await saveState(env, to, 'idle', { lang });
     return;
   }
-  const first = known?.name ? ` ${String(known.name).split(' ')[0]}` : '';
+  const profileName = (ctxIn && ctxIn.profileName) || '';
+  const nameForHi = known?.name || profileName;
+  const first = nameForHi ? ` ${String(nameForHi).split(' ')[0]}` : '';
   await sendText(env, to, t(lang, 'welcome', { name: first, day: formatDateIST(win.delivery_date), deadline: formatIST(win.closes_at) }));
-  const ctx = { cart: [], windowId: win.id, deliveryDate: win.delivery_date, lang };
-  const again = await lastOrderCart(env, to, lang);
-  if (again) {
-    await sendButtons(env, to, t(lang, 'reorder_offer', { lines: cartLines(again), total: rupees(cartSubtotal(again)) }), [
-      { id: 'reorder', title: t(lang, 'b_reorder') },
+  const ctx = { cart: [], windowId: win.id, deliveryDate: win.delivery_date, lang, profileName };
+  const last = await lastOrder(env, to, lang);
+  if (last && last.area && last.address) {
+    const total = cartSubtotal(last.cart) + Number(last.area.delivery_fee || 0);
+    await sendButtons(env, to, t(lang, 'reorder_card', {
+      lines: cartLines(last.cart), addr: `${last.address}, ${last.area.name}`, slot: last.slot,
+      pay: t(lang, last.online ? 'pay_online_word' : 'pay_cod_word'), total: rupees(total),
+    }), [
+      { id: 'reorder_go', title: t(lang, 'b_order_same') },
+      { id: 'reorder_edit', title: t(lang, 'b_change') },
       { id: 'new_order', title: t(lang, 'b_new_order') },
     ]);
-    await saveState(env, to, 'awaiting_reorder', { ...ctx, reorderCart: again });
+    await saveState(env, to, 'awaiting_reorder', { ...ctx, reorder: last });
     return;
   }
   await showProductList(env, to, ctx, 0);
+}
+
+// ── Checkout ─────────────────────────────────────────────────
+
+let flowCache = { at: 0, ids: null };
+async function getFlowIds(env) {
+  if (Date.now() - flowCache.at < 5 * 60 * 1000) return flowCache.ids;
+  const rows = await sbGet(env, `/rest/v1/site_settings?key=eq.wa_flows&select=value&limit=1`);
+  flowCache = { at: Date.now(), ids: rows[0]?.value || null };
+  return flowCache.ids;
+}
+
+// One native WhatsApp form for area + name + address + time + payment.
+// Falls back to the step-by-step chat if the form isn't set up.
+async function startCheckout(env, to, ctx) {
+  const lang = ctx.lang || 'en';
+  const flows = await getFlowIds(env);
+  const flowId = flows && (flows[`checkout_${lang}`] || flows.checkout_en);
+  if (!flowId) return showAreaList(env, to, ctx);
+
+  const [areas, known, dues] = await Promise.all([
+    loadAreas(env), getCustomer(env, to),
+    findUnpaidDues(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, to),
+  ]);
+  const saved = parseSavedAddress(known?.last_address);
+  const savedArea = areas.find((a) => known?.last_area && a.name.toLowerCase() === String(known.last_area).toLowerCase());
+  const pays = [];
+  if (!dues.count && cartSubtotal(ctx.cart) <= COD_LIMIT) pays.push({ id: 'cod', title: t(lang, 'pay_cod_opt'), description: '' });
+  if (onlinePayReady(env)) pays.push({ id: 'online', title: t(lang, 'pay_online_opt'), description: '' });
+  if (!pays.length) return requestHumanHelp(env, to, ctx);
+
+  const sub = cartSubtotal(ctx.cart);
+  const data = {
+    areas: areas.slice(0, 200).map((a) => ({ id: String(a.id), title: [...a.name].slice(0, 30).join(''), description: Number(a.delivery_fee) ? t(lang, 'fee', { x: rupees(a.delivery_fee) }) : t(lang, 'free') })),
+    slots: ['slot_m', 'slot_a', 'slot_e'].map((k) => ({ id: k, title: t(lang, `flow_${k}`), description: '' })),
+    pays,
+    name: ctx.name || known?.name || ctx.profileName || '',
+    address: saved?.text || '',
+    area_id: savedArea ? String(savedArea.id) : '',
+    summary: `${ctx.cart.map((i) => itemText(i)).join(', ')} · ${rupees(sub)}`.slice(0, 900),
+  };
+  if (dues.count) await sendText(env, to, `ℹ️ ${duesMessage(dues)}`);
+  await sendMessage(env, to, {
+    type: 'interactive',
+    interactive: {
+      type: 'flow',
+      body: { text: t(lang, 'form_body', { lines: cartLines(ctx.cart), sub: rupees(sub) }) },
+      action: {
+        name: 'flow',
+        parameters: {
+          flow_message_version: '3',
+          flow_token: `chk_${to}_${Date.now()}`,
+          flow_id: flowId,
+          flow_cta: t(lang, 'flow_cta'),
+          flow_action: 'navigate',
+          flow_action_payload: { screen: 'CHECKOUT', data },
+        },
+      },
+    },
+  });
+  await saveState(env, to, 'awaiting_checkout_form', { ...ctx, savedGeo: saved?.lat ? { lat: saved.lat, lng: saved.lng, text: saved.text } : null });
+}
+
+// Prices the cart again and places the order with the chosen payment.
+async function placeOrder(env, to, ctx, pay) {
+  const lang = ctx.lang || 'en';
+  const { cart, unavailable } = await refreshCartPrices(env, ctx.cart);
+  if (unavailable.length) await sendText(env, to, t(lang, 'removed', { x: unavailable.join(', ') }));
+  if (!cart.length) { await sendText(env, to, t(lang, 'cart_now_empty')); return showProductList(env, to, { ...ctx, cart: [] }, 0); }
+  const subtotal = cartSubtotal(cart);
+  const total = Math.round(subtotal + Number(ctx.area.delivery_fee || 0));
+  const full = { ...ctx, cart, subtotal, total };
+  await saveState(env, to, 'awaiting_payment', full);
+  if (pay === 'online') return finalizeOnline(env, to, full);
+  return finalizeCOD(env, to, full);
 }
 
 // Re-fetches live prices for everything in the cart right before payment,
@@ -678,7 +798,8 @@ function confirmationText(lang, orderId, ctx, payline) {
   const day = ctx.deliveryDate
     ? t(lang, 'confirmed_day', { day: formatDateIST(ctx.deliveryDate), slot: ctx.slot ? `, ${ctx.slot}` : '' })
     : '';
-  return t(lang, 'confirmed', { id: orderId, lines: cartLines(ctx.cart), total: rupees(ctx.total), day, addr: addressLine(ctx), payline });
+  return t(lang, 'confirmed', { id: orderId, lines: cartLines(ctx.cart), total: rupees(ctx.total), day, addr: addressLine(ctx), payline })
+    + (ctx.geo ? '' : t(lang, 'loc_tip'));
 }
 
 async function saveCustomerAfterOrder(env, to, ctx) {
@@ -846,17 +967,19 @@ async function routeMessage(env, from, userInput, state) {
   const ctx = { ...(state.context || {}), fails: 0 };
   let lang = ctx.lang || null;
   const word = userInput.kind === 'text' ? userInput.value.toLowerCase().replace(/[^a-zఀ-౿ ]/g, '').trim() : '';
+  if (userInput.profileName && !ctx.profileName) ctx.profileName = userInput.profileName;
+  const startCtx = { profileName: ctx.profileName, firstText: userInput.kind === 'text' ? userInput.value : '' };
 
   // Language switch (anytime)
   if (userInput.kind === 'button' && userInput.value.startsWith('lang:')) {
     lang = userInput.value.slice(5) === 'te' ? 'te' : 'en';
     await setLang(env, from, lang);
-    return startOrder(env, from, lang);
+    return startOrder(env, from, lang, startCtx);
   }
   if (['telugu', 'తెలుగు'].includes(word) || word === 'english') {
     lang = word === 'english' ? 'en' : 'te';
     await setLang(env, from, lang);
-    return startOrder(env, from, lang);
+    return startOrder(env, from, lang, startCtx);
   }
   // chosenLang: what they picked (null = never asked yet → startOrder asks).
   let chosenLang = lang;
@@ -899,18 +1022,53 @@ async function routeMessage(env, from, userInput, state) {
   if (state.state === 'human_handoff' && !isRestart) {
     const age = state.updated_at ? (Date.now() - new Date(state.updated_at).getTime()) / 3600000 : 0;
     if (age < HANDOFF_RESUME_HOURS) return;
-    return startOrder(env, from, chosenLang);
+    return startOrder(env, from, chosenLang, startCtx);
+  }
+
+  if (userInput.kind === 'location' && !['awaiting_location'].includes(state.state)) {
+    const o = await latestOpenOrder(env, from);
+    if (o) {
+      const c = o.customer || {}; const a = (c.address && typeof c.address === 'object') ? c.address : { flat: String(c.address || '') };
+      const g = userInput.value;
+      await fetch(`${env.SUPABASE_URL}/rest/v1/orders?order_id=eq.${encodeURIComponent(o.order_id)}`, {
+        method: 'PATCH', headers: { ...sbHeaders(env.SUPABASE_SERVICE_ROLE_KEY), Prefer: 'return=minimal' },
+        body: JSON.stringify({ customer: { ...c, address: { ...a, lat: g.lat, lng: g.lng } } }) });
+      const known = await getCustomer(env, from);
+      const saved = parseSavedAddress(known?.last_address) || { text: a.flat || '' };
+      await sbUpsert(env, '/rest/v1/wa_customers', [{ wa_id: from, last_address: JSON.stringify({ ...saved, lat: g.lat, lng: g.lng }), updated_at: new Date().toISOString() }]);
+      await sendText(env, from, t(lang, 'loc_attached', { id: o.order_id }));
+      return;
+    }
   }
 
   if (isRestart || ['idle', 'awaiting_cancel_confirm', 'awaiting_lang'].includes(state.state)) {
-    return startOrder(env, from, chosenLang);
+    return startOrder(env, from, chosenLang, startCtx);
+  }
+
+  // Checkout form submitted.
+  if (userInput.kind === 'form') {
+    const f = userInput.value || {};
+    if (!ctx.cart || !ctx.cart.length) return startOrder(env, from, chosenLang, startCtx);
+    const rows = await sbGet(env, `/rest/v1/delivery_areas?id=eq.${encodeURIComponent(String(f.area || ''))}&select=id,name,delivery_fee&limit=1`);
+    if (!rows[0]) { await sendText(env, from, t(lang, 'form_area_bad')); return startCheckout(env, from, ctx); }
+    const address = String(f.address || '').trim().slice(0, 300);
+    const sg = ctx.savedGeo;
+    const geo = sg && sg.text && address === sg.text ? { lat: sg.lat, lng: sg.lng } : null;
+    const next = { ...ctx, area: rows[0], name: String(f.name || ctx.profileName || '').trim().slice(0, 80) || 'Customer',
+      address, geo, slot: SLOTS[f.slot] || SLOTS.slot_m, savedGeo: null };
+    return placeOrder(env, from, next, f.pay === 'online' ? 'online' : 'cod');
   }
 
   if (state.state === 'awaiting_reorder' && userInput.kind === 'button') {
-    if (userInput.value === 'reorder' && ctx.reorderCart) {
-      return showAreaList(env, from, { ...ctx, cart: ctx.reorderCart, reorderCart: null });
+    const r = ctx.reorder;
+    if (userInput.value === 'reorder_go' && r) {
+      // 1 tap: same items, same address, same time, same way of paying.
+      const dues = await findUnpaidDues(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, from);
+      const pay = (r.online || dues.count || cartSubtotal(r.cart) > COD_LIMIT) && onlinePayReady(env) ? 'online' : 'cod';
+      return placeOrder(env, from, { ...ctx, reorder: null, cart: r.cart, area: r.area, name: r.name || ctx.profileName, address: r.address, geo: r.geo, slot: r.slot }, pay);
     }
-    return showProductList(env, from, { ...ctx, reorderCart: null }, 0);
+    if (userInput.value === 'reorder_edit' && r) return startCheckout(env, from, { ...ctx, reorder: null, cart: r.cart });
+    return showProductList(env, from, { ...ctx, reorder: null }, 0);
   }
 
   if (userInput.kind === 'list' && userInput.value.startsWith('prod_more:')) {
@@ -930,8 +1088,9 @@ async function routeMessage(env, from, userInput, state) {
     const p = ctx.pendingProduct;
     if (!p) return showProductList(env, from, ctx, ctx.productPage || 0);
     if (userInput.kind === 'list' && userInput.value === 'qty:other') { await sendText(env, from, qtyPrompt(lang, p)); return; }
+    if (userInput.kind === 'button' && userInput.value === 'qty:more') return showMoreSizes(env, from, ctx, p);
     let qty = null;
-    if (userInput.kind === 'list' && userInput.value.startsWith('qty:')) qty = parseQty(p, userInput.value.slice(4));
+    if ((userInput.kind === 'list' || userInput.kind === 'button') && userInput.value.startsWith('qty:')) qty = parseQty(p, userInput.value.slice(4));
     else if (userInput.kind === 'text') qty = parseQty(p, userInput.value);
     if (qty === null) { await sendText(env, from, t(lang, 'qty_bad') + qtyPrompt(lang, p)); return; }
     if (CUTS[p.slug]) return askCut(env, from, ctx, p, qty);
@@ -954,7 +1113,7 @@ async function routeMessage(env, from, userInput, state) {
     }
     if (userInput.value === 'more_no') {
       if (!ctx.cart || !ctx.cart.length) { await sendText(env, from, t(lang, 'cart_empty')); return showProductList(env, from, ctx, 0); }
-      return showAreaList(env, from, ctx);
+      return startCheckout(env, from, ctx);
     }
   }
 
@@ -1097,6 +1256,12 @@ module.exports = async (req, res) => {
 
     let userInput;
     if (msg.type === 'text') userInput = { kind: 'text', value: (msg.text?.body || '').trim() };
+    else if (msg.type === 'interactive' && msg.interactive?.type === 'nfm_reply') {
+      let form = {};
+      try { form = JSON.parse(msg.interactive.nfm_reply.response_json || '{}'); } catch (e) { form = {}; }
+      userInput = { kind: 'form', value: form };
+    }
+    else if (msg.type === 'button') userInput = { kind: 'text', value: (msg.button?.text || '').trim() };
     else if (msg.type === 'interactive' && msg.interactive?.type === 'list_reply') userInput = { kind: 'list', value: msg.interactive.list_reply.id };
     else if (msg.type === 'interactive' && msg.interactive?.type === 'button_reply') userInput = { kind: 'button', value: msg.interactive.button_reply.id };
     else if (msg.type === 'location' && msg.location) userInput = { kind: 'location', value: { lat: msg.location.latitude, lng: msg.location.longitude, name: msg.location.name || '', address: msg.location.address || '' } };
@@ -1105,12 +1270,14 @@ module.exports = async (req, res) => {
     // History for Admin → Chats + when they last wrote (24 h reply rule).
     const inText = userInput.kind === 'text' ? userInput.value
       : userInput.kind === 'location' ? `[location] ${userInput.value.address || userInput.value.name || ''} https://maps.google.com/?q=${userInput.value.lat},${userInput.value.lng}`
+      : userInput.kind === 'form' ? `[form] ${['name', 'address', 'slot', 'pay'].map((k) => userInput.value[k]).filter(Boolean).join(' · ')}`
       : (msg.type === 'interactive' ? `[tapped] ${msg.interactive?.list_reply?.title || msg.interactive?.button_reply?.title || ''}` : `[${msg.type}]`);
     await Promise.all([
       logMessage(env, from, 'in', 'customer', msg.type, inText),
       sbUpsert(env, '/rest/v1/wa_customers', [{ wa_id: from, last_inbound_at: new Date().toISOString() }]),
     ]);
 
+    userInput.profileName = String(value?.contacts?.[0]?.profile?.name || '').slice(0, 60);
     const state = await getState(env, from);
     await routeMessage(env, from, userInput, state);
   } catch (e) {

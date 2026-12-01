@@ -851,6 +851,37 @@ module.exports = async (req, res) => {
       return;
     }
 
+    // Creates + publishes the one-screen WhatsApp checkout form (en + te)
+    // and saves the flow ids in site_settings "wa_flows" for the bot.
+    // {dryRun:true} validates only (creates as draft, doesn't publish).
+    if (action === 'wa-flow-setup') {
+      const { buildCheckoutFlow } = require('./_lib/wa-flow');
+      const { META_ACCESS_TOKEN } = process.env;
+      const MSG_ACCOUNT = process.env.META_MESSAGING_ACCOUNT_ID || '3061533697384166';
+      const H = { Authorization: `Bearer ${META_ACCESS_TOKEN}`, 'Content-Type': 'application/json' };
+      const out = {}; const ids = {};
+      for (const lang of ['en', 'te']) {
+        const r = await fetch(`https://graph.facebook.com/v25.0/${MSG_ACCOUNT}/flows`, {
+          method: 'POST', headers: H,
+          body: JSON.stringify({
+            name: `angadi_checkout_${lang}_${Date.now().toString(36)}`,
+            categories: ['OTHER'],
+            flow_json: JSON.stringify(buildCheckoutFlow(lang)),
+            publish: !payload.dryRun,
+          }),
+        });
+        const body = await r.json();
+        out[lang] = { status: r.status, id: body.id, success: body.success, validation_errors: body.validation_errors, error: body.error && (body.error.error_user_msg || body.error.message) };
+        if (r.ok && body.id && !(body.validation_errors && body.validation_errors.length)) ids[lang] = body.id;
+      }
+      if (!payload.dryRun && ids.en) {
+        await rest(env, 'site_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+          body: JSON.stringify([{ key: 'wa_flows', value: { checkout_en: ids.en, checkout_te: ids.te || ids.en, created_at: new Date().toISOString() } }]) });
+      }
+      res.status(200).json({ out, saved: !payload.dryRun && !!ids.en, ids });
+      return;
+    }
+
     // "Orders are open" message to past WhatsApp customers. Uses the
     // approved marketing template "orders_open" ({{1}} = delivery day,
     // {{2}} = order-by time). Skips anyone who replied STOP.
