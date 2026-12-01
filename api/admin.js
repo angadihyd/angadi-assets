@@ -48,6 +48,7 @@ const crypto = require('crypto');
 const webpush = require('web-push');
 const { syncFromSheet } = require('./_lib/sheet-orders');
 const { getInstagramDigest } = require('./_lib/instagram');
+const { notifyWhatsAppStatus } = require('./_lib/wa-notify');
 
 // Salted scrypt hash, stored in delivery_boys.password as "salt:hash" (hex).
 // Never store or return the plaintext password once this runs.
@@ -596,6 +597,7 @@ module.exports = async (req, res) => {
           await rest(env, `delivery_boys?code=eq.${encodeURIComponent(me.code)}`,
             { method: 'PATCH', body: JSON.stringify(boyPatch) }).catch(() => {});
         }
+        if (status === 'out_for_delivery' || status === 'delivered') await notifyWhatsAppStatus(rows[0], status);
         res.status(200).json({ ok: true, order: rows[0] });
         return;
       }
@@ -733,7 +735,22 @@ module.exports = async (req, res) => {
     }
 
     if (action === 'db') {
+      // An admin status change on a WhatsApp-bot order is also sent to the
+      // customer's chat. Read the old status first so re-saving an order
+      // without changing its status doesn't message them again.
+      const newStatus = payload.table === 'orders' && payload.op === 'update' && payload.values
+        ? payload.values.status : null;
+      let before = {};
+      if (newStatus && payload.match && payload.match.order_id) {
+        const br = await rest(env, `orders?order_id=eq.${encodeURIComponent(payload.match.order_id)}&select=order_id,status`);
+        (br.ok ? await br.json() : []).forEach((o) => { before[o.order_id] = o.status; });
+      }
       const out = await dbAction(env, payload);
+      if (newStatus && out.status === 200 && Array.isArray(out.body.data)) {
+        for (const o of out.body.data) {
+          if (before[o.order_id] !== newStatus) await notifyWhatsAppStatus(o, newStatus);
+        }
+      }
       res.status(out.status).json(out.body);
       return;
     }

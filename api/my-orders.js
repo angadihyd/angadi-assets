@@ -22,6 +22,7 @@
 // ═══════════════════════════════════════════════════════════════
 
 const CANCELLABLE = ['pending', 'confirmed', 'paid', 'paid_dev', 'confirmed_cod'];
+const { notifyWhatsAppStatus } = require('./_lib/wa-notify');
 
 function readJson(req) {
   return new Promise((resolve, reject) => {
@@ -184,6 +185,8 @@ module.exports = async (req, res) => {
           body: JSON.stringify({ status: 'cancelled', cancelled_at: new Date().toISOString() }) }
       );
       if (!r.ok) { res.status(500).json({ error: 'Could not cancel. Please try again.' }); return; }
+      // A WhatsApp-bot order: tell the customer in their chat too.
+      await notifyWhatsAppStatus(order, 'cancelled');
       res.status(200).json({ ok: true });
       return;
     }

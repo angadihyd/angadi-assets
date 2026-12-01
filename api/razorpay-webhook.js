@@ -92,6 +92,21 @@ module.exports = async (req, res) => {
   const payment = event.payload?.payment?.entity;
   const orderEntity = event.payload?.order?.entity;
 
+  // WhatsApp bot orders are paid through Payment Links. Tick
+  // "payment_link.paid" on this same Razorpay webhook and they confirm here,
+  // with no second webhook/secret needed.
+  if (type === 'payment_link.paid') {
+    try {
+      const { processPaymentLinkEvent } = require('./_lib/wa-payment-webhook');
+      const out = await processPaymentLinkEvent(process.env, event);
+      res.status(out.status).json(out.body);
+    } catch (e) {
+      console.error('payment_link.paid processing error', e);
+      res.status(500).json({ error: 'Processing error' });
+    }
+    return;
+  }
+
   // We only act on a successful capture.
   if (type !== 'payment.captured' && type !== 'order.paid') {
     res.status(200).json({ ignored: type }); // ack so Razorpay stops retrying
