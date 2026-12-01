@@ -268,7 +268,7 @@ async function saveHealthAlert(env, f) {
     try {
       const icon = f.severity === 'critical' ? '🔴' : '🟡';
       const text = `${icon} Angadi site health — ${f.severity.toUpperCase()}\n\n${f.title}\n\n${f.description}\n\nSee Admin → Dashboard for details.`;
-      await fetch(`https://graph.facebook.com/v20.0/${META_PHONE_NUMBER_ID}/messages`, {
+      await fetch(`https://graph.facebook.com/v25.0/${META_PHONE_NUMBER_ID}/messages`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${META_ACCESS_TOKEN}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ messaging_product: 'whatsapp', to: ADMIN_WHATSAPP_NUMBER, type: 'text', text: { body: text.slice(0, 4096) } }),
@@ -708,7 +708,7 @@ module.exports = async (req, res) => {
           const text = `${icon} Angadi site health — ${severity.toUpperCase()}\n\n${title}\n\n${description}`
             + (row.proposed_fix ? `\n\nProposed fix: ${row.proposed_fix}` : '')
             + `\n\nSee Admin → Dashboard for details.`;
-          const wr = await fetch(`https://graph.facebook.com/v20.0/${META_PHONE_NUMBER_ID}/messages`, {
+          const wr = await fetch(`https://graph.facebook.com/v25.0/${META_PHONE_NUMBER_ID}/messages`, {
             method: 'POST',
             headers: { Authorization: `Bearer ${META_ACCESS_TOKEN}`, 'Content-Type': 'application/json' },
             body: JSON.stringify({

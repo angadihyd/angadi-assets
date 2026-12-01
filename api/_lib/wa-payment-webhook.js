@@ -1,5 +1,9 @@
 // ═══════════════════════════════════════════════════════════════
-//  POST /api/whatsapp-payment-webhook
+//  POST /api/whatsapp-payment-webhook  (served by api/whatsapp-webhook.js)
+//  Lives in _lib so it doesn't count as its own serverless function
+//  (Hobby plan cap: 12). vercel.json rewrites the public URL to
+//  /api/whatsapp-webhook?razorpay=1, which hands the request here.
+//
 //  Razorpay calls this when a WhatsApp Payment Link is paid. This
 //  mirrors api/razorpay-webhook.js (same HMAC-verify-then-confirm
 //  pattern) but matches on razorpay_payment_link_id instead of
@@ -45,7 +49,7 @@ async function patchOrderByLinkId(env, linkId, fields) {
 async function sendWhatsAppText(env, to, body) {
   if (!env.META_ACCESS_TOKEN || !env.META_PHONE_NUMBER_ID) return;
   try {
-    await fetch(`https://graph.facebook.com/v20.0/${env.META_PHONE_NUMBER_ID}/messages`, {
+    await fetch(`https://graph.facebook.com/v25.0/${env.META_PHONE_NUMBER_ID}/messages`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${env.META_ACCESS_TOKEN}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ messaging_product: 'whatsapp', to, type: 'text', text: { body } }),

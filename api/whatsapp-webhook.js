@@ -41,11 +41,12 @@
 
 const crypto = require('crypto');
 const { findUnpaidDues, duesMessage } = require('./_lib/cod-dues');
+const handleRazorpayPaymentLink = require('./_lib/wa-payment-webhook');
 
 const COD_LIMIT = 5000; // ₹ — matches the website's COD limit
 const RESTART_WORDS = ['hi', 'hello', 'hey', 'menu', 'order', 'start'];
 const HELP_WORDS = ['talk', 'help', 'human', 'agent', 'support', 'call', 'question'];
-const GRAPH_VERSION = 'v20.0';
+const GRAPH_VERSION = 'v25.0';
 
 // ── Low-level helpers ──────────────────────────────────────────
 
@@ -275,14 +276,11 @@ async function askPayment(env, to, ctx) {
   const dues = await findUnpaidDues(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, to);
   if (dues.count) {
     await sendText(env, to, `ℹ️ ${duesMessage(dues)}`);
-    await sendButtons(env, to, 'How would you like to pay?', [
-      { id: 'pay_online', title: '💳 Pay Online' },
-      { id: 'human_help', title: '💬 Talk to us' },
-    ]);
+    await sendButtons(env, to, 'How would you like to pay?', nonCodButtons(env));
   } else {
     await sendButtons(env, to, 'How would you like to pay?', [
       { id: 'pay_cod', title: '💵 Cash on Delivery' },
-      { id: 'pay_online', title: '💳 Pay Online' },
+      ...(onlinePayReady(env) ? [{ id: 'pay_online', title: '💳 Pay Online' }] : []),
       { id: 'human_help', title: '💬 Talk to us' },
     ]);
   }
@@ -311,15 +309,15 @@ async function createRazorpayLink(env, { orderId, name, phone, amount }) {
 
 async function finalizeCOD(env, to, ctx) {
   if (ctx.total > COD_LIMIT) {
-    await sendText(env, to, `Cash on Delivery is available for orders up to ₹${COD_LIMIT.toLocaleString('en-IN')}. Please choose Pay Online for this order.`);
-    await sendButtons(env, to, 'How would you like to pay?', [{ id: 'pay_online', title: '💳 Pay Online' }]);
+    await sendText(env, to, `Cash on Delivery is available for orders up to ₹${COD_LIMIT.toLocaleString('en-IN')}.`);
+    await sendButtons(env, to, 'How would you like to pay?', nonCodButtons(env));
     return;
   }
   // Re-check here too: an old "Cash on Delivery" button can still be tapped.
   const dues = await findUnpaidDues(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, to);
   if (dues.count) {
     await sendText(env, to, `ℹ️ ${duesMessage(dues)}`);
-    await sendButtons(env, to, 'How would you like to pay?', [{ id: 'pay_online', title: '💳 Pay Online' }]);
+    await sendButtons(env, to, 'How would you like to pay?', nonCodButtons(env));
     return;
   }
   const orderId = newOrderId();
@@ -336,7 +334,26 @@ async function finalizeCOD(env, to, ctx) {
   await saveState(env, to, 'idle', {});
 }
 
+// Online payment needs the Razorpay payment-link webhook configured, or a
+// paid order would never be marked paid. Until then the bot offers COD only.
+function onlinePayReady(env) {
+  return !!(env.RAZORPAY_WHATSAPP_WEBHOOK_SECRET && env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET);
+}
+
+// Choices when Cash on Delivery isn't allowed: online pay if it's set up,
+// and always a way to reach a person.
+function nonCodButtons(env) {
+  return [
+    ...(onlinePayReady(env) ? [{ id: 'pay_online', title: '💳 Pay Online' }] : []),
+    { id: 'human_help', title: '💬 Talk to us' },
+  ];
+}
+
 async function finalizeOnline(env, to, ctx) {
+  if (!onlinePayReady(env)) {
+    await sendText(env, to, 'Online payment on WhatsApp is coming soon. Please choose Cash on Delivery, or type *talk* to reach us.');
+    return;
+  }
   const orderId = newOrderId();
   const link = await createRazorpayLink(env, { orderId, name: ctx.name, phone: to, amount: ctx.total });
   if (!link) {
@@ -502,6 +519,14 @@ async function routeMessage(env, from, userInput, state) {
 module.exports = async (req, res) => {
   const env = process.env;
 
+  // Razorpay Payment Link webhook (public URL /api/whatsapp-payment-webhook
+  // is rewritten here by vercel.json). Merged into this function to stay
+  // within the Hobby plan's 12-function limit.
+  const isRazorpay = (req.query && req.query.razorpay === '1')
+    || /[?&]razorpay=1\b/.test(req.url || '')
+    || !!req.headers['x-razorpay-signature'];
+  if (isRazorpay) return handleRazorpayPaymentLink(req, res);
+
   if (req.method === 'GET') {
     const url = new URL(req.url, 'http://x');
     const mode = url.searchParams.get('hub.mode');
@@ -525,7 +550,14 @@ module.exports = async (req, res) => {
 
   const raw = await readRaw(req);
 
-  if (env.META_APP_SECRET) {
+  // Required, not optional: without it anyone who finds this URL could post
+  // fake "messages" and create orders in any customer's name.
+  if (!env.META_APP_SECRET) {
+    console.error('META_APP_SECRET not set — refusing unsigned WhatsApp webhook');
+    res.status(200).json({ ok: true }); // ack so Meta doesn't retry-storm
+    return;
+  }
+  {
     const expected = 'sha256=' + crypto.createHmac('sha256', env.META_APP_SECRET).update(raw).digest('hex');
     const received = req.headers['x-hub-signature-256'] || '';
     const valid = received.length === expected.length && crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(received));
