@@ -43,6 +43,7 @@ const crypto = require('crypto');
 const { findUnpaidDues, duesMessage } = require('./_lib/cod-dues');
 const handleRazorpayPaymentLink = require('./_lib/wa-payment-webhook');
 const { checkPaymentLink } = handleRazorpayPaymentLink;
+const { t } = require('./_lib/wa-i18n');
 
 const COD_LIMIT = 5000; // ₹ — matches the website's COD limit
 const RESTART_WORDS = ['hi', 'hello', 'hey', 'menu', 'order', 'start'];
@@ -131,7 +132,7 @@ function formatDateIST(dateStr) {
 
 // ── WhatsApp send helpers ────────────────────────────────────
 
-async function sendMessage(env, to, payload) {
+async function sendMessage(env, to, payload, opts) {
   const url = `https://graph.facebook.com/${GRAPH_VERSION}/${env.META_PHONE_NUMBER_ID}/messages`;
   const r = await fetch(url, {
     method: 'POST',
@@ -139,7 +140,33 @@ async function sendMessage(env, to, payload) {
     body: JSON.stringify({ messaging_product: 'whatsapp', to, ...payload }),
   });
   if (!r.ok) console.error('WA send failed', r.status, await r.text());
+  else if (!(opts && opts.noLog)) await logMessage(env, to, 'out', 'bot', payload.type, describePayload(payload));
   return r;
+}
+
+// Readable text of an outgoing message, for Admin → Chats.
+function describePayload(p) {
+  if (p.type === 'text') return p.text.body;
+  if (p.type === 'image') return `[photo] ${p.image.caption || ''}`;
+  if (p.type === 'template') return `[template] ${p.template.name}`;
+  const i = p.interactive || {};
+  const body = (i.body && i.body.text) || '';
+  if (i.type === 'button') return `${body}\n[${(i.action.buttons || []).map((b) => b.reply.title).join(' | ')}]`;
+  if (i.type === 'list') return `${body}\n[list: ${(i.action.sections || [])[0]?.rows?.map((r) => r.title).join(', ') || ''}]`;
+  if (i.type === 'location_request_message') return `${body}\n[Send location button]`;
+  return body || `[${p.type}]`;
+}
+
+// Chat history for Admin → Chats (table from supabase-wa-chats.sql).
+// Best effort: never blocks or breaks the conversation.
+async function logMessage(env, waId, direction, sender, msgType, body) {
+  try {
+    await fetch(`${env.SUPABASE_URL}/rest/v1/wa_messages`, {
+      method: 'POST',
+      headers: { ...sbHeaders(env.SUPABASE_SERVICE_ROLE_KEY), Prefer: 'return=minimal' },
+      body: JSON.stringify([{ wa_id: waId, direction, sender, msg_type: msgType || null, body: String(body || '').slice(0, 4000) }]),
+    });
+  } catch (e) { /* history is optional */ }
 }
 
 function sendText(env, to, body) {
@@ -153,7 +180,7 @@ function sendButtons(env, to, bodyText, buttons) {
     interactive: {
       type: 'button',
       body: { text: bodyText },
-      action: { buttons: buttons.slice(0, 3).map((b) => ({ type: 'reply', reply: { id: b.id, title: b.title.slice(0, 20) } })) },
+      action: { buttons: buttons.slice(0, 3).map((b) => ({ type: 'reply', reply: { id: b.id, title: [...b.title].slice(0, 20).join('') } })) },
     },
   });
 }
@@ -170,7 +197,7 @@ function sendList(env, to, bodyText, buttonLabel, rows) {
       body: { text: bodyText },
       action: {
         button: buttonLabel.slice(0, 20),
-        sections: [{ rows: rows.slice(0, 10).map((r) => ({ id: r.id, title: r.title.slice(0, 24), description: (r.description || '').slice(0, 72) })) }],
+        sections: [{ rows: rows.slice(0, 10).map((r) => ({ id: r.id, title: [...r.title].slice(0, 24).join(''), description: [...(r.description || '')].slice(0, 72).join('') })) }],
       },
     },
   });
@@ -179,7 +206,7 @@ function sendList(env, to, bodyText, buttonLabel, rows) {
 // ── Conversation state ───────────────────────────────────────
 
 async function getState(env, waId) {
-  const rows = await sbGet(env, `/rest/v1/wa_conversation_state?wa_id=eq.${encodeURIComponent(waId)}&select=state,context&limit=1`);
+  const rows = await sbGet(env, `/rest/v1/wa_conversation_state?wa_id=eq.${encodeURIComponent(waId)}&select=state,context,updated_at&limit=1`);
   return rows[0] || { state: 'idle', context: {} };
 }
 
@@ -238,18 +265,18 @@ function qtyLimits(p) {
 // "1.5", "750g", "2 kg", "2 dozen", "1 tray", "18" → a number in the
 // product's own unit, or null.
 function parseQty(p, text) {
-  const t = String(text || '').toLowerCase().replace(',', '.').trim();
-  const num = parseFloat((t.match(/\d+(\.\d+)?/) || [])[0]);
+  const tx = String(text || '').toLowerCase().replace(',', '.').trim();
+  const num = parseFloat((tx.match(/\d+(\.\d+)?/) || [])[0]);
   const u = unitOf(p);
   let q = null;
   if (u === 'egg') {
     const n = Number.isFinite(num) ? num : 1;
-    if (/dozen|doz/.test(t)) q = n * 12;
-    else if (/tray/.test(t)) q = n * 30;
+    if (/dozen|doz|డజ/.test(tx)) q = n * 12;
+    else if (/tray|ట్రే/.test(tx)) q = n * 30;
     else if (Number.isFinite(num)) q = num;
   } else if (u === 'kg') {
     if (!Number.isFinite(num)) return null;
-    q = (/\d\s*g(m|ms|rams?)?\b/.test(t) && !/kg/.test(t)) ? num / 1000 : num;
+    q = (/\d\s*g(m|ms|rams?)?\b/.test(tx) && !/kg/.test(tx)) ? num / 1000 : num;
   } else if (Number.isFinite(num)) {
     q = num;
   }
@@ -261,16 +288,40 @@ function parseQty(p, text) {
   return q;
 }
 
-function qtyPrompt(p) {
+function qtyPrompt(lang, p) {
   const u = unitOf(p);
-  if (u === 'egg') return 'Type how many eggs, e.g. *18*, *2 dozen* or *1 tray* (30 eggs).';
-  if (u === 'kg') return 'Type the weight, e.g. *1.5* (kg) or *750g*.';
-  return `Type how many (${p.unit} each), e.g. *2*.`;
+  if (u === 'egg') return t(lang, 'qty_egg');
+  if (u === 'kg') return t(lang, 'qty_kg');
+  return t(lang, 'qty_pack', { unit: p.unit });
 }
 
-function cartLines(cart) {
-  return cart.map((i) => `• ${i.label || `${i.qty} ${i.unit}`} ${i.name} — ${rupees(lineTotal(i))}`).join('\n');
-}
+// Cut choices, same as the website's product pages.
+const CUTS = {
+  'goat-meat': ['Curry Cut', 'Biryani Cut', 'Boneless', 'Keema', 'Mixed'],
+  'country-chicken': ['Curry Cut', 'Biryani Cut', 'Whole', 'Boneless Breast', 'Leg Pieces'],
+  'goat-legs': ['Full Legs', 'Split into 2', 'Curry Cut'],
+  'goat-liver': ['Thin Sliced', 'Cubed (Fry)', 'Curry Cut'],
+  'goat-head': ['Whole (Split)', 'Curry Cut Pieces', 'Brain Separate'],
+};
+
+// Product photos as JPG (WhatsApp image messages can't use .webp).
+const PHOTOS = {
+  'goat-meat': 'goat-meat', 'country-chicken': 'country-chicken', 'country-eggs': 'country-eggs',
+  'goat-legs': 'goat-legs', 'goat-liver': 'goat-liver', 'goat-head': 'goat-head',
+  'bilona-ghee-1kg': 'bilona-ghee', 'bilona-ghee-500g': 'bilona-ghee', 'bilona-ghee-250g': 'bilona-ghee',
+  'garden-goat-pellets': 'garden-goat-pellets',
+};
+const SITE = 'https://www.angadi.farm';
+
+// Delivery time slots, worded exactly as the website stores them.
+const SLOTS = {
+  slot_m: 'Morning (7 AM – 12 PM)',
+  slot_a: 'Afternoon (12 PM – 5 PM)',
+  slot_e: 'Evening (5 PM – 8 PM)',
+};
+
+function pName(lang, p) { return (lang === 'te' && p.name_te) ? p.name_te : p.name; }
+
 function lineTotal(i) { return Math.round(i.price * i.qty); }
 function cartSubtotal(cart) { return cart.reduce((s, i) => s + lineTotal(i), 0); }
 // WhatsApp list titles are cut at 24 characters: drop a long "(…)" first.
@@ -279,6 +330,12 @@ function shortTitle(name) {
   if (n.length <= 24) return n;
   const plain = n.replace(/\s*\([^)]*\)\s*/g, ' ').trim();
   return plain.length <= 24 ? plain : plain.slice(0, 23) + '…';
+}
+function itemText(i) {
+  return `${i.label || `${i.qty} ${i.unit}`} ${i.displayName || i.name}${i.cut ? ` (${i.cut})` : ''}`;
+}
+function cartLines(cart) {
+  return cart.map((i) => `• ${itemText(i)} — ${rupees(lineTotal(i))}`).join('\n');
 }
 
 // ── Saved addresses ──────────────────────────────────────────
@@ -305,18 +362,57 @@ function orderCustomer(ctx, to) {
     name: ctx.name, phone: to, source: 'whatsapp',
     address: orderAddress(ctx), area: ctx.area?.name || '',
     ...(ctx.deliveryDate ? { delivery_date: ctx.deliveryDate } : {}),
+    ...(ctx.slot ? { slot: ctx.slot } : {}),
+    ...(ctx.lang ? { lang: ctx.lang } : {}),
   };
 }
 function orderItems(cart) {
-  return cart.map((i) => ({ name: i.name, price: i.price, qty: i.qty, unit: i.unit, ...(i.label ? { label: i.label } : {}) }));
+  return cart.map((i) => ({
+    name: i.cut ? `${i.name} · ${i.cut}` : i.name,
+    slug: i.slug, price: i.price, qty: i.qty, unit: i.unit,
+    ...(i.label ? { label: i.label } : {}), ...(i.cut ? { cut: i.cut } : {}),
+  }));
+}
+
+// ── Customer record ──────────────────────────────────────────
+
+async function getCustomer(env, waId) {
+  const rows = await sbGet(env, `/rest/v1/wa_customers?wa_id=eq.${encodeURIComponent(waId)}&select=name,last_address,last_area,lang&limit=1`);
+  return rows[0] || null;
+}
+async function setLang(env, waId, lang) {
+  await sbUpsert(env, '/rest/v1/wa_customers', [{ wa_id: waId, lang, updated_at: new Date().toISOString() }]);
+}
+
+// Tells the owner about every new WhatsApp order. (A free message to the
+// admin number only works within 24 h of them messaging the bot; the
+// website's push notification still fires for every order either way.)
+async function alertAdminNewOrder(env, orderId, ctx, how) {
+  if (!env.ADMIN_WHATSAPP_NUMBER) return;
+  const text = `🆕 *New WhatsApp order* ${orderId}\n${cartLines(ctx.cart)}\n*Total: ${rupees(ctx.total)}* · ${how}\n👤 ${ctx.name}\n📍 ${addressLine(ctx)}`
+    + (ctx.slot ? `\n🕒 ${ctx.slot}` : '') + (ctx.geo ? `\n🗺 https://maps.google.com/?q=${ctx.geo.lat},${ctx.geo.lng}` : '');
+  const r = await sendMessage(env, env.ADMIN_WHATSAPP_NUMBER, { type: 'text', text: { body: text } }, { noLog: true });
+  if (!r.ok) await sendOwnerTemplate(env, 'new_order_alert', [orderId, rupees(ctx.total), ctx.area?.name || '']);
+}
+
+// Approved template fallback (see WHATSAPP-SETUP.md). Silent if the
+// template doesn't exist yet.
+async function sendOwnerTemplate(env, name, params) {
+  try {
+    await sendMessage(env, env.ADMIN_WHATSAPP_NUMBER, {
+      type: 'template',
+      template: { name, language: { code: 'en' }, components: [{ type: 'body', parameters: params.map((p) => ({ type: 'text', text: String(p) })) }] },
+    }, { noLog: true });
+  } catch (e) { /* best effort */ }
 }
 
 // ── Menu, areas, location ────────────────────────────────────
 
 async function showProductList(env, to, ctx, page = 0) {
-  const products = await sbGet(env, `/rest/v1/products?select=slug,name,price,unit,category,short_desc&active=eq.true&in_stock=eq.true&order=sort_order.asc`);
+  const lang = ctx.lang || 'en';
+  const products = await sbGet(env, `/rest/v1/products?select=slug,name,name_te,price,unit,category,short_desc&active=eq.true&in_stock=eq.true&order=sort_order.asc`);
   if (!products.length) {
-    await sendText(env, to, 'Sorry, nothing is available to order right now. Please check back soon.');
+    await sendText(env, to, t(lang, 'nothing'));
     return;
   }
   const pageSize = 9; // leaves room for a "more items" row (10-row cap)
@@ -324,48 +420,107 @@ async function showProductList(env, to, ctx, page = 0) {
   const slice = products.slice(start, start + pageSize);
   const rows = slice.map((p) => ({
     id: `prod:${p.slug}`,
-    title: shortTitle(p.name),
+    title: shortTitle(pName(lang, p)),
     description: `${rupees(p.price)}/${p.unit}${p.short_desc ? ' · ' + p.short_desc : ''}`,
   }));
-  if (start + pageSize < products.length) rows.push({ id: `prod_more:${page + 1}`, title: '➡️ More items' });
-  const cart = (ctx && ctx.cart) || [];
+  if (start + pageSize < products.length) rows.push({ id: `prod_more:${page + 1}`, title: t(lang, 'more_items') });
+  const cart = ctx.cart || [];
   const body = cart.length
-    ? `🛒 Cart: ${cart.length} item${cart.length > 1 ? 's' : ''} · ${rupees(cartSubtotal(cart))}\n\nPick another item:`
-    : 'Tap *View Menu* to pick an item:';
-  await sendList(env, to, body, 'View Menu', rows);
-  await saveState(env, to, 'awaiting_menu_choice', { ...(ctx || {}), productPage: page });
+    ? t(lang, 'menu_cart', { n: cart.length, total: rupees(cartSubtotal(cart)) })
+    : t(lang, 'menu_empty');
+  await sendList(env, to, body, t(lang, 'view_menu'), rows);
+  await saveState(env, to, 'awaiting_menu_choice', { ...ctx, productPage: page });
 }
 
-async function showQtyChoices(env, to, ctx, p) {
+async function showProduct(env, to, ctx, p) {
+  const lang = ctx.lang || 'en';
+  if (PHOTOS[p.slug]) {
+    await sendMessage(env, to, { type: 'image', image: { link: `${SITE}/product/wa/${PHOTOS[p.slug]}.jpg`, caption: `*${pName(lang, p)}*\n${rupees(p.price)}/${p.unit}${p.short_desc ? `\n${p.short_desc}` : ''}` } });
+  }
   const rows = qtyOptions(p).map((q) => ({ id: `qty:${q}`, title: qtyLabel(p, q), description: rupees(p.price * q) }));
-  rows.push({ id: 'qty:other', title: '✏️ Other amount', description: 'Type your own quantity' });
-  const desc = p.short_desc ? `\n${p.short_desc}` : '';
-  await sendList(env, to, `*${p.name}*\n${rupees(p.price)}/${p.unit}${desc}\n\nHow much would you like?`, 'Choose quantity', rows);
-  await saveState(env, to, 'awaiting_qty', { ...ctx, pendingProduct: p });
+  rows.push({ id: 'qty:other', title: t(lang, 'other_amount'), description: t(lang, 'other_amount_d') });
+  const head = PHOTOS[p.slug] ? '' : `*${pName(lang, p)}*\n${rupees(p.price)}/${p.unit}\n\n`;
+  await sendList(env, to, `${head}${t(lang, 'qty_ask')}`, t(lang, 'choose_qty'), rows);
+  await saveState(env, to, 'awaiting_qty', { ...ctx, pendingProduct: p, pendingQty: null });
 }
 
-async function addToCart(env, to, ctx, p, qty) {
+async function askCut(env, to, ctx, p, qty) {
+  const lang = ctx.lang || 'en';
+  const rows = CUTS[p.slug].map((c, i) => ({ id: `cut:${i}`, title: c }));
+  await sendList(env, to, t(lang, 'cut_ask', { name: pName(lang, p) }), t(lang, 'choose_cut'), rows);
+  await saveState(env, to, 'awaiting_cut', { ...ctx, pendingProduct: p, pendingQty: qty });
+}
+
+async function addToCart(env, to, ctx, p, qty, cut) {
+  const lang = ctx.lang || 'en';
   const label = qtyLabel(p, qty);
-  const cart = [...(ctx.cart || []), { slug: p.slug, name: p.name, price: Number(p.price), unit: p.unit, qty, label }];
+  const item = { slug: p.slug, name: p.name, displayName: pName(lang, p), price: Number(p.price), unit: p.unit, qty, label, ...(cut ? { cut } : {}) };
+  const cart = [...(ctx.cart || []), item];
   await sendButtons(env, to,
-    `✅ Added ${label} ${p.name} — ${rupees(p.price * qty)}\n\n🛒 *Your cart*\n${cartLines(cart)}\n\nSubtotal: *${rupees(cartSubtotal(cart))}*`,
+    t(lang, 'added', { label, name: item.displayName + (cut ? ` (${cut})` : ''), price: rupees(lineTotal(item)), lines: cartLines(cart), sub: rupees(cartSubtotal(cart)) }),
     [
-      { id: 'more_yes', title: '➕ Add more' },
-      { id: 'more_no', title: '✅ Checkout' },
-      { id: 'cart_clear', title: '🗑 Clear cart' },
+      { id: 'more_yes', title: t(lang, 'b_add_more') },
+      { id: 'more_no', title: t(lang, 'b_checkout') },
+      { id: 'cart_clear', title: t(lang, 'b_clear') },
     ]);
-  await saveState(env, to, 'awaiting_more_items', { ...ctx, cart, pendingProduct: null });
+  await saveState(env, to, 'awaiting_more_items', { ...ctx, cart, pendingProduct: null, pendingQty: null });
 }
 
-async function showAreaList(env, to, ctx, page = 0) {
-  const areas = await sbGet(env, `/rest/v1/delivery_areas?select=id,name,delivery_fee&active=eq.true&order=sort_order.asc`);
+async function loadAreas(env) {
+  return sbGet(env, `/rest/v1/delivery_areas?select=id,name,delivery_fee&active=eq.true&order=sort_order.asc`);
+}
+function areaRow(lang, a) {
+  return { id: `area:${a.id}`, title: a.name, description: Number(a.delivery_fee) ? t(lang, 'fee', { x: rupees(a.delivery_fee) }) : t(lang, 'free') };
+}
+async function showAreaList(env, to, ctx, page = 0, intro) {
+  const lang = ctx.lang || 'en';
+  const areas = await loadAreas(env);
   const pageSize = 9; // leaves room for a "more areas" row (10-row cap)
   const start = page * pageSize;
-  const slice = areas.slice(start, start + pageSize);
-  const rows = slice.map((a) => ({ id: `area:${a.id}`, title: a.name, description: Number(a.delivery_fee) ? `Delivery ${rupees(a.delivery_fee)}` : 'Free delivery' }));
-  if (start + pageSize < areas.length) rows.push({ id: `area_more:${page + 1}`, title: '➡️ More areas' });
-  await sendList(env, to, '📍 Which area should we deliver to?', 'Choose Area', rows);
+  const rows = areas.slice(start, start + pageSize).map((a) => areaRow(lang, a));
+  if (start + pageSize < areas.length) rows.push({ id: `area_more:${page + 1}`, title: t(lang, 'more_areas') });
+  await sendList(env, to, intro || t(lang, 'area_ask'), t(lang, 'choose_area'), rows);
   await saveState(env, to, 'awaiting_area', { ...ctx, areaPage: page });
+}
+
+// Customer typed their area instead of scrolling the list.
+async function searchArea(env, to, ctx, query) {
+  const lang = ctx.lang || 'en';
+  const q = String(query || '').toLowerCase().replace(/[^a-z0-9 ]/g, '').trim();
+  if (q.length < 3) return showAreaList(env, to, ctx, 0, t(lang, 'area_none', { q: query }));
+  const areas = await loadAreas(env);
+  const norm = (s) => String(s).toLowerCase().replace(/[^a-z0-9 ]/g, '');
+  let hits = areas.filter((a) => norm(a.name) === q);
+  if (!hits.length) hits = areas.filter((a) => norm(a.name).includes(q) || q.includes(norm(a.name)));
+  if (!hits.length) hits = areas.filter((a) => norm(a.name).split(' ').some((w) => w.length > 3 && q.includes(w.slice(0, 4))));
+  if (hits.length === 1) return chooseArea(env, to, ctx, hits[0]);
+  if (!hits.length) return showAreaList(env, to, ctx, 0, t(lang, 'area_none', { q: query }));
+  await sendList(env, to, t(lang, 'area_matches'), t(lang, 'choose_area'), hits.slice(0, 10).map((a) => areaRow(lang, a)));
+  await saveState(env, to, 'awaiting_area', ctx);
+}
+
+async function chooseArea(env, to, ctx, area) {
+  const lang = ctx.lang || 'en';
+  const known = await getCustomer(env, to);
+  const saved = parseSavedAddress(known?.last_address);
+  const newCtx = { ...ctx, area };
+  // Offer the saved address only for the same area — a saved Miyapur
+  // address is no use for a Kondapur delivery.
+  const sameArea = !known?.last_area || String(known.last_area).toLowerCase() === String(area.name).toLowerCase();
+  if (known?.name && saved?.text && sameArea) {
+    newCtx.name = known.name;
+    newCtx.saved = saved;
+    await sendButtons(env, to, t(lang, 'saved_addr', { name: known.name, text: saved.text, loc: saved.lat ? t(lang, 'loc_saved') : '' }), [
+      { id: 'addr_yes', title: t(lang, 'b_same') },
+      { id: 'addr_no', title: t(lang, 'b_new_addr') },
+    ]);
+    await saveState(env, to, 'awaiting_address_confirm', newCtx);
+  } else if (known?.name) {
+    await askLocation(env, to, { ...newCtx, name: known.name });
+  } else {
+    await sendText(env, to, t(lang, 'name_ask'));
+    await saveState(env, to, 'awaiting_name', newCtx);
+  }
 }
 
 async function askLocation(env, to, ctx) {
@@ -373,28 +528,73 @@ async function askLocation(env, to, ctx) {
     type: 'interactive',
     interactive: {
       type: 'location_request_message',
-      body: { text: '📍 Please share your delivery location: tap *Send location* below (best when you are at home), so our delivery partner can find you easily.\n\nOr simply type your full address.' },
+      body: { text: t(ctx.lang, 'loc_ask') },
       action: { name: 'send_location' },
     },
   });
   await saveState(env, to, 'awaiting_location', ctx);
 }
 
-async function startOrder(env, to) {
+async function askSlot(env, to, ctx) {
+  const lang = ctx.lang || 'en';
+  const day = ctx.deliveryDate ? (lang === 'te' ? formatDateIST(ctx.deliveryDate) : ` on ${formatDateIST(ctx.deliveryDate)}`) : '';
+  await sendButtons(env, to, t(lang, 'slot_ask', { day }), [
+    { id: 'slot_m', title: t(lang, 'slot_m') },
+    { id: 'slot_a', title: t(lang, 'slot_a') },
+    { id: 'slot_e', title: t(lang, 'slot_e') },
+  ]);
+  await saveState(env, to, 'awaiting_slot', ctx);
+}
+
+async function askLanguage(env, to) {
+  await sendButtons(env, to, t('en', 'lang_ask'), [
+    { id: 'lang:en', title: 'English' },
+    { id: 'lang:te', title: 'తెలుగు' },
+  ]);
+  await saveState(env, to, 'awaiting_lang', {});
+}
+
+// Last real order of this number, priced again at today's prices.
+async function lastOrderCart(env, to, lang) {
+  const rows = await sbGet(env, `/rest/v1/orders?customer->>phone=eq.${encodeURIComponent(to)}&status=not.in.(cancelled,pending,amount_mismatch)&select=items&order=placed_at.desc&limit=1`);
+  const items = rows[0]?.items;
+  if (!Array.isArray(items) || !items.length) return null;
+  const products = await sbGet(env, `/rest/v1/products?select=slug,name,name_te,price,unit,category,in_stock&active=eq.true`);
+  const bySlug = {}; const byName = {};
+  for (const p of products) { bySlug[p.slug] = p; byName[p.name.toLowerCase()] = p; }
+  const cart = [];
+  for (const it of items) {
+    const base = String(it.name || '').split(' · ')[0].toLowerCase();
+    const p = (it.slug && bySlug[it.slug]) || byName[base];
+    if (!p || p.in_stock === false || !(Number(it.qty) > 0)) continue;
+    cart.push({ slug: p.slug, name: p.name, displayName: pName(lang, p), price: Number(p.price), unit: p.unit, qty: Number(it.qty), label: qtyLabel(p, Number(it.qty)), ...(it.cut ? { cut: it.cut } : {}) });
+  }
+  return cart.length ? cart : null;
+}
+
+async function startOrder(env, to, langHint) {
+  const known = await getCustomer(env, to);
+  const lang = langHint || known?.lang || null;
+  if (!lang) return askLanguage(env, to);
   const win = await getOpenWindow(env);
   if (!win) {
-    await sendText(env, to, "🙏 Namaste! *Angadi* orders are closed right now.\n\nWe take orders every week for the next delivery day. We'll be ready when the window opens.\n\nType *hi* anytime to check again, or *talk* to reach our team.");
-    await saveState(env, to, 'idle', {});
+    await sendText(env, to, t(lang, 'closed'));
+    await saveState(env, to, 'idle', { lang });
     return;
   }
-  const known = await sbGet(env, `/rest/v1/wa_customers?wa_id=eq.${encodeURIComponent(to)}&select=name&limit=1`);
-  const first = known[0]?.name ? ` ${String(known[0].name).split(' ')[0]}` : '';
-  await sendText(env, to,
-    `🙏 Namaste${first}! Welcome to *Angadi*. Village-fresh meat, cut on the day of delivery.\n\n`
-    + `🗓 Next delivery: *${formatDateIST(win.delivery_date)}*\n`
-    + `⏰ Order before: *${formatIST(win.closes_at)}*\n\n`
-    + 'Type *talk* anytime to chat with our team, or *cancel* to cancel an order.');
-  await showProductList(env, to, { cart: [], windowId: win.id, deliveryDate: win.delivery_date }, 0);
+  const first = known?.name ? ` ${String(known.name).split(' ')[0]}` : '';
+  await sendText(env, to, t(lang, 'welcome', { name: first, day: formatDateIST(win.delivery_date), deadline: formatIST(win.closes_at) }));
+  const ctx = { cart: [], windowId: win.id, deliveryDate: win.delivery_date, lang };
+  const again = await lastOrderCart(env, to, lang);
+  if (again) {
+    await sendButtons(env, to, t(lang, 'reorder_offer', { lines: cartLines(again), total: rupees(cartSubtotal(again)) }), [
+      { id: 'reorder', title: t(lang, 'b_reorder') },
+      { id: 'new_order', title: t(lang, 'b_new_order') },
+    ]);
+    await saveState(env, to, 'awaiting_reorder', { ...ctx, reorderCart: again });
+    return;
+  }
+  await showProductList(env, to, ctx, 0);
 }
 
 // Re-fetches live prices for everything in the cart right before payment,
@@ -414,41 +614,40 @@ async function refreshCartPrices(env, cart) {
   for (const item of cart) {
     if (!item.slug) { refreshed.push(item); continue; } // can't verify — keep as-is defensively
     const live = bySlug[item.slug];
-    if (!live || live.active === false || live.in_stock === false) { unavailable.push(item.name); continue; }
+    if (!live || live.active === false || live.in_stock === false) { unavailable.push(item.displayName || item.name); continue; }
     refreshed.push({ ...item, price: Number(live.price), name: live.name, unit: live.unit });
   }
   return { cart: refreshed, unavailable };
 }
 
 async function askPayment(env, to, ctx) {
+  const lang = ctx.lang || 'en';
   const { cart, unavailable } = await refreshCartPrices(env, ctx.cart);
-  if (unavailable.length) {
-    await sendText(env, to, `⚠️ Sorry, this became unavailable and was removed from your order: ${unavailable.join(', ')}`);
-  }
+  if (unavailable.length) await sendText(env, to, t(lang, 'removed', { x: unavailable.join(', ') }));
   if (!cart.length) {
-    await sendText(env, to, 'Your cart is now empty. Please pick items again.');
+    await sendText(env, to, t(lang, 'cart_now_empty'));
     await showProductList(env, to, { ...ctx, cart: [] }, 0);
     return;
   }
   const subtotal = cartSubtotal(cart);
   const fee = Number(ctx.area.delivery_fee || 0);
   const total = Math.round(subtotal + fee);
-  await sendText(env, to,
-    `🧾 *Order summary*\n${cartLines(cart)}\n\n`
-    + `Delivery (${ctx.area.name}): ${fee ? rupees(fee) : 'Free'}\n`
-    + `*Total: ${rupees(total)}*\n\n`
-    + `👤 ${ctx.name}\n📍 ${addressLine(ctx)}${ctx.geo ? ' (location shared ✅)' : ''}`
-    + (ctx.deliveryDate ? `\n🗓 Delivery: ${formatDateIST(ctx.deliveryDate)}` : ''));
+  await sendText(env, to, t(lang, 'summary', {
+    lines: cartLines(cart), area: ctx.area.name, fee: fee ? rupees(fee) : t(lang, 'free_short'), total: rupees(total),
+    name: ctx.name, addr: addressLine(ctx), loc: ctx.geo ? t(lang, 'loc_shared') : '',
+    day: ctx.deliveryDate ? t(lang, 'day_line', { day: formatDateIST(ctx.deliveryDate) }) : '',
+    slot: ctx.slot ? t(lang, 'slot_line', { slot: ctx.slot }) : '',
+  }));
   // Unpaid COD dues on this number → no COD (Admin → Dues).
   const dues = await findUnpaidDues(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, to);
   if (dues.count) {
     await sendText(env, to, `ℹ️ ${duesMessage(dues)}`);
-    await sendButtons(env, to, 'How would you like to pay?', nonCodButtons(env));
+    await sendButtons(env, to, t(lang, 'pay_ask'), nonCodButtons(env, lang));
   } else {
-    await sendButtons(env, to, 'How would you like to pay?', [
-      { id: 'pay_cod', title: '💵 Pay at delivery' },
-      ...(onlinePayReady(env) ? [{ id: 'pay_online', title: '💳 Pay online now' }] : []),
-      { id: 'human_help', title: '💬 Talk to us' },
+    await sendButtons(env, to, t(lang, 'pay_ask'), [
+      { id: 'pay_cod', title: t(lang, 'b_pay_cod') },
+      ...(onlinePayReady(env) ? [{ id: 'pay_online', title: t(lang, 'b_pay_online') }] : []),
+      { id: 'human_help', title: t(lang, 'b_talk') },
     ]);
   }
   await saveState(env, to, 'awaiting_payment', { ...ctx, cart, subtotal, total });
@@ -475,26 +674,32 @@ async function createRazorpayLink(env, { orderId, name, phone, amount }) {
   return data;
 }
 
-function confirmationText(orderId, ctx, payLine) {
-  return `✅ *Order confirmed!*\n\n`
-    + `🧾 Order: *${orderId}*\n${cartLines(ctx.cart)}\n*Total: ${rupees(ctx.total)}*\n\n`
-    + (ctx.deliveryDate ? `🗓 Delivery: *${formatDateIST(ctx.deliveryDate)}*\n` : '')
-    + `📍 ${addressLine(ctx)}\n${payLine}\n\n`
-    + "We'll message you here when it's out for delivery. Type *cancel* if you need to cancel.\n"
-    + 'Thank you for choosing Angadi! 🙏';
+function confirmationText(lang, orderId, ctx, payline) {
+  const day = ctx.deliveryDate
+    ? t(lang, 'confirmed_day', { day: formatDateIST(ctx.deliveryDate), slot: ctx.slot ? `, ${ctx.slot}` : '' })
+    : '';
+  return t(lang, 'confirmed', { id: orderId, lines: cartLines(ctx.cart), total: rupees(ctx.total), day, addr: addressLine(ctx), payline });
+}
+
+async function saveCustomerAfterOrder(env, to, ctx) {
+  await sbUpsert(env, '/rest/v1/wa_customers', [{
+    wa_id: to, name: ctx.name, last_address: JSON.stringify({ text: ctx.address, ...(ctx.geo || {}) }),
+    last_area: ctx.area.name, lang: ctx.lang || 'en', updated_at: new Date().toISOString(),
+  }]);
 }
 
 async function finalizeCOD(env, to, ctx) {
+  const lang = ctx.lang || 'en';
   if (ctx.total > COD_LIMIT) {
-    await sendText(env, to, `Cash on Delivery is available for orders up to ${rupees(COD_LIMIT)}.`);
-    await sendButtons(env, to, 'How would you like to pay?', nonCodButtons(env));
+    await sendText(env, to, t(lang, 'cod_limit', { x: rupees(COD_LIMIT) }));
+    await sendButtons(env, to, t(lang, 'pay_ask'), nonCodButtons(env, lang));
     return;
   }
-  // Re-check here too: an old "Cash on Delivery" button can still be tapped.
+  // Re-check here too: an old "Pay at delivery" button can still be tapped.
   const dues = await findUnpaidDues(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, to);
   if (dues.count) {
     await sendText(env, to, `ℹ️ ${duesMessage(dues)}`);
-    await sendButtons(env, to, 'How would you like to pay?', nonCodButtons(env));
+    await sendButtons(env, to, t(lang, 'pay_ask'), nonCodButtons(env, lang));
     return;
   }
   const orderId = newOrderId();
@@ -505,10 +710,11 @@ async function finalizeCOD(env, to, ctx) {
     subtotal: ctx.subtotal, delivery: ctx.area.delivery_fee || 0, discount: 0, total: ctx.total,
     payment: 'cod', status: 'confirmed_cod',
   }]);
-  if (!ok) { await sendText(env, to, 'Sorry, something went wrong saving your order. Please try again in a moment.'); return; }
-  await upsertCustomer(env, to, ctx.name, JSON.stringify({ text: ctx.address, ...(ctx.geo || {}) }), ctx.area.name);
-  await sendText(env, to, confirmationText(orderId, ctx, `💵 Pay *${rupees(ctx.total)}* in cash or UPI at delivery.`));
-  await saveState(env, to, 'idle', {});
+  if (!ok) { await sendText(env, to, t(lang, 'save_failed')); return; }
+  await saveCustomerAfterOrder(env, to, ctx);
+  await sendText(env, to, confirmationText(lang, orderId, ctx, t(lang, 'payline_cod', { x: rupees(ctx.total) })));
+  await saveState(env, to, 'idle', { lang });
+  await alertAdminNewOrder(env, orderId, ctx, 'Pay at delivery');
 }
 
 // Online payment: needs Razorpay keys. Payment is confirmed by the site's
@@ -520,24 +726,19 @@ function onlinePayReady(env) {
 
 // Choices when Cash on Delivery isn't allowed: online pay if it's set up,
 // and always a way to reach a person.
-function nonCodButtons(env) {
+function nonCodButtons(env, lang) {
   return [
-    ...(onlinePayReady(env) ? [{ id: 'pay_online', title: '💳 Pay online now' }] : []),
-    { id: 'human_help', title: '💬 Talk to us' },
+    ...(onlinePayReady(env) ? [{ id: 'pay_online', title: t(lang, 'b_pay_online') }] : []),
+    { id: 'human_help', title: t(lang, 'b_talk') },
   ];
 }
 
 async function finalizeOnline(env, to, ctx) {
-  if (!onlinePayReady(env)) {
-    await sendText(env, to, 'Online payment is not available right now. Please choose Cash/UPI at door, or type *talk* to reach us.');
-    return;
-  }
+  const lang = ctx.lang || 'en';
+  if (!onlinePayReady(env)) { await sendText(env, to, t(lang, 'online_off')); return; }
   const orderId = newOrderId();
   const link = await createRazorpayLink(env, { orderId, name: ctx.name, phone: to, amount: ctx.total });
-  if (!link) {
-    await sendText(env, to, 'Sorry, creating the payment link failed. Please try again in a moment, or choose Cash/UPI at door.');
-    return;
-  }
+  if (!link) { await sendText(env, to, t(lang, 'link_failed')); return; }
   const ok = await sbPost(env, '/rest/v1/orders', [{
     order_id: orderId,
     razorpay_payment_link_id: link.id,
@@ -546,16 +747,14 @@ async function finalizeOnline(env, to, ctx) {
     subtotal: ctx.subtotal, delivery: ctx.area.delivery_fee || 0, discount: 0, total: ctx.total,
     payment: 'razorpay_link', status: 'pending',
   }]);
-  if (!ok) { await sendText(env, to, 'Sorry, something went wrong saving your order. Please try again in a moment.'); return; }
-  await upsertCustomer(env, to, ctx.name, JSON.stringify({ text: ctx.address, ...(ctx.geo || {}) }), ctx.area.name);
-  await sendText(env, to,
-    `🧾 Order *${orderId}* saved. *${rupees(ctx.total)}*\n\n`
-    + `💳 Pay securely here (UPI, cards, netbanking):\n${link.short_url}\n\n`
-    + "Your order is confirmed as soon as the payment goes through. You'll get a message here. If it doesn't arrive, type *paid*.");
-  await saveState(env, to, 'idle', {});
+  if (!ok) { await sendText(env, to, t(lang, 'save_failed')); return; }
+  await saveCustomerAfterOrder(env, to, ctx);
+  await sendText(env, to, t(lang, 'link_msg', { id: orderId, x: rupees(ctx.total), url: link.short_url }));
+  await saveState(env, to, 'idle', { lang });
+  await alertAdminNewOrder(env, orderId, ctx, 'Online (awaiting payment)');
 }
 
-// ── Cancel / payment check ───────────────────────────────────
+// ── Cancel / payment check / rating ──────────────────────────
 
 const BOT_CANCELLABLE = ['pending', 'confirmed', 'confirmed_cod'];
 
@@ -567,233 +766,259 @@ async function latestOpenOrder(env, phone) {
 }
 
 async function startCancel(env, from, ctx) {
+  const lang = ctx.lang || 'en';
   const o = await latestOpenOrder(env, from);
   if (!o) {
-    if (ctx && ctx.cart && ctx.cart.length) {
-      await sendText(env, from, '🗑 Your cart has been cleared. Type *hi* to start a new order.');
-    } else {
-      await sendText(env, from, "You don't have an open order to cancel. Type *hi* to place an order.");
-    }
-    await saveState(env, from, 'idle', {});
+    await sendText(env, from, t(lang, (ctx.cart && ctx.cart.length) ? 'cancel_cart' : 'cancel_none'));
+    await saveState(env, from, 'idle', { lang });
     return;
   }
   if (o.payment_id || o.status === 'paid') {
-    await sendText(env, from, `Order *${o.order_id}* is already paid online, so our team will cancel it and arrange your refund.`);
+    await sendText(env, from, t(lang, 'cancel_paid', { id: o.order_id }));
     return requestHumanHelp(env, from, { ...ctx, cancelOrder: o.order_id });
   }
-  await sendButtons(env, from, `Cancel order *${o.order_id}* (${rupees(o.total)})?`, [
-    { id: `cancel_yes:${o.order_id}`, title: '❌ Yes, cancel it' },
-    { id: 'cancel_no', title: '✅ Keep my order' },
+  await sendButtons(env, from, t(lang, 'cancel_ask', { id: o.order_id, x: rupees(o.total) }), [
+    { id: `cancel_yes:${o.order_id}`, title: t(lang, 'b_cancel_yes') },
+    { id: 'cancel_no', title: t(lang, 'b_keep') },
   ]);
-  await saveState(env, from, 'awaiting_cancel_confirm', { ...ctx });
+  await saveState(env, from, 'awaiting_cancel_confirm', ctx);
 }
 
-async function confirmCancel(env, from, orderId) {
+async function confirmCancel(env, from, orderId, lang) {
   const r = await fetch(
     `${env.SUPABASE_URL}/rest/v1/orders?order_id=eq.${encodeURIComponent(orderId)}&customer->>phone=eq.${encodeURIComponent(from)}`
     + `&status=in.(${BOT_CANCELLABLE.join(',')})&payment_id=is.null`,
     { method: 'PATCH', headers: { ...sbHeaders(env.SUPABASE_SERVICE_ROLE_KEY), Prefer: 'return=representation' },
       body: JSON.stringify({ status: 'cancelled', cancelled_at: new Date().toISOString() }) });
   const rows = r.ok ? await r.json() : [];
-  if (rows.length) {
-    await sendText(env, from, `❌ Order *${orderId}* is cancelled.\n\nType *hi* anytime to order again. 🙏`);
-  } else {
-    await sendText(env, from, `Sorry, order *${orderId}* can't be cancelled here any more (it may already be on its way). Type *talk* and our team will help.`);
+  await sendText(env, from, t(lang, rows.length ? 'cancelled' : 'cancel_late', { id: orderId }));
+  if (rows.length && env.ADMIN_WHATSAPP_NUMBER) {
+    await sendMessage(env, env.ADMIN_WHATSAPP_NUMBER, { type: 'text', text: { body: `❌ Customer cancelled WhatsApp order ${orderId} (${from}).` } }, { noLog: true });
   }
-  await saveState(env, from, 'idle', {});
+  await saveState(env, from, 'idle', { lang });
 }
 
-async function checkPaid(env, from) {
+async function checkPaid(env, from, lang) {
   const o = await latestOpenOrder(env, from);
-  if (!o || !o.razorpay_payment_link_id) {
-    await sendText(env, from, "I couldn't find an unpaid online order for this number. Type *hi* to order, or *talk* to reach us.");
-    return;
-  }
-  if (o.payment_id || o.status === 'paid') {
-    await sendText(env, from, `✅ Payment for order *${o.order_id}* is already received. Your order is confirmed!`);
-    return;
-  }
+  if (!o || !o.razorpay_payment_link_id) { await sendText(env, from, t(lang, 'paid_none')); return; }
+  if (o.payment_id || o.status === 'paid') { await sendText(env, from, t(lang, 'paid_already', { id: o.order_id })); return; }
   const res = await checkPaymentLink(env, o.razorpay_payment_link_id);
-  if (!res.paid) {
-    await sendText(env, from, `We haven't received the payment for *${o.order_id}* yet. If you just paid, wait a minute and type *paid* again, or *talk* to reach us.`);
-  }
+  if (!res.paid) await sendText(env, from, t(lang, 'paid_not_yet', { id: o.order_id }));
   // when paid, markPaymentLinkPaid already sent the confirmation message
+}
+
+async function saveRating(env, from, orderId, stars, lang) {
+  await fetch(`${env.SUPABASE_URL}/rest/v1/orders?order_id=eq.${encodeURIComponent(orderId)}&customer->>phone=eq.${encodeURIComponent(from)}`,
+    { method: 'PATCH', headers: { ...sbHeaders(env.SUPABASE_SERVICE_ROLE_KEY), Prefer: 'return=minimal' }, body: JSON.stringify({ wa_rating: stars }) });
+  if (stars >= 5) await sendText(env, from, t(lang, 'rated_good'));
+  else if (stars >= 3) await sendText(env, from, t(lang, 'rated_ok'));
+  else {
+    await sendText(env, from, t(lang, 'rated_bad'));
+    if (env.ADMIN_WHATSAPP_NUMBER) {
+      await sendMessage(env, env.ADMIN_WHATSAPP_NUMBER, { type: 'text', text: { body: `😞 Unhappy customer on order ${orderId}: ${from}\nhttps://wa.me/${from}\nReply from Admin → Chats.` } }, { noLog: true });
+    }
+    await saveState(env, from, 'human_handoff', { lang });
+  }
 }
 
 // Hands the conversation off to a human. Notifies ADMIN_WHATSAPP_NUMBER (if
 // set) and puts the customer's chat into 'human_handoff' — the bot goes
-// quiet for that number until they type a restart word, so it doesn't talk
-// over whoever picks up the conversation.
-async function requestHumanHelp(env, from, ctx) {
-  await sendText(env, from, "Got it! Our team will reply here shortly. 💬\nType *hi* anytime to go back to ordering.");
+// quiet for that number until they type a restart word (or after
+// HANDOFF_RESUME_HOURS with no staff reply), so it doesn't talk over staff.
+async function requestHumanHelp(env, from, ctx, auto) {
+  const lang = ctx.lang || 'en';
+  if (auto) await sendText(env, from, t(lang, 'auto_handoff'));
+  await sendText(env, from, t(lang, 'handoff'));
   if (env.ADMIN_WHATSAPP_NUMBER) {
     const label = ctx?.name ? `${ctx.name} (${from})` : from;
     const extra = ctx?.cancelOrder ? `\nWants to cancel PAID order ${ctx.cancelOrder} (refund needed).` : '';
-    await sendText(env, env.ADMIN_WHATSAPP_NUMBER, `💬 Customer wants to talk: ${label}${extra}\nhttps://wa.me/${from}`);
+    await sendMessage(env, env.ADMIN_WHATSAPP_NUMBER, { type: 'text', text: { body: `💬 Customer wants to talk: ${label}${extra}\nReply from Admin → Chats, or https://wa.me/${from}` } }, { noLog: true });
   }
-  await saveState(env, from, 'human_handoff', ctx || {});
+  await saveState(env, from, 'human_handoff', { ...ctx, fails: 0 });
 }
 
 // ── Main routing ──────────────────────────────────────────────
 
+const HANDOFF_RESUME_HOURS = 6;
+
 async function routeMessage(env, from, userInput, state) {
-  const ctx = state.context || {};
-  const word = userInput.kind === 'text' ? userInput.value.toLowerCase().replace(/[^a-z ]/g, '').trim() : '';
+  const fails = (state.context && state.context.fails) || 0;
+  const ctx = { ...(state.context || {}), fails: 0 };
+  let lang = ctx.lang || null;
+  const word = userInput.kind === 'text' ? userInput.value.toLowerCase().replace(/[^a-zఀ-౿ ]/g, '').trim() : '';
+
+  // Language switch (anytime)
+  if (userInput.kind === 'button' && userInput.value.startsWith('lang:')) {
+    lang = userInput.value.slice(5) === 'te' ? 'te' : 'en';
+    await setLang(env, from, lang);
+    return startOrder(env, from, lang);
+  }
+  if (['telugu', 'తెలుగు'].includes(word) || word === 'english') {
+    lang = word === 'english' ? 'en' : 'te';
+    await setLang(env, from, lang);
+    return startOrder(env, from, lang);
+  }
+  // chosenLang: what they picked (null = never asked yet → startOrder asks).
+  let chosenLang = lang;
+  if (!lang) {
+    const known = await getCustomer(env, from);
+    chosenLang = known?.lang || null;
+    lang = chosenLang || 'en';
+    ctx.lang = lang;
+  }
+
+  if (word === 'stop' || word === 'unsubscribe') {
+    await sbUpsert(env, '/rest/v1/wa_customers', [{ wa_id: from, opted_out: true, updated_at: new Date().toISOString() }]);
+    await sendText(env, from, t(lang, 'stopped'));
+    return;
+  }
 
   const isHelp = HELP_WORDS.includes(word) || (userInput.kind === 'button' && userInput.value === 'human_help');
   if (isHelp) return requestHumanHelp(env, from, ctx);
 
   if (word === 'cancel' || word === 'cancel order') return startCancel(env, from, ctx);
-  if (word === 'paid' || word === 'i paid' || word === 'payment done') return checkPaid(env, from);
+  if (word === 'paid' || word === 'i paid' || word === 'payment done') return checkPaid(env, from, lang);
 
   if (userInput.kind === 'button' && userInput.value.startsWith('cancel_yes:')) {
-    return confirmCancel(env, from, userInput.value.slice('cancel_yes:'.length));
+    return confirmCancel(env, from, userInput.value.slice('cancel_yes:'.length), lang);
   }
   if (userInput.kind === 'button' && userInput.value === 'cancel_no') {
-    await sendText(env, from, '👍 Your order stays as it is. Type *hi* to order something else.');
-    await saveState(env, from, 'idle', {});
+    await sendText(env, from, t(lang, 'kept'));
+    await saveState(env, from, 'idle', { lang });
     return;
+  }
+  if (userInput.kind === 'button' && userInput.value.startsWith('rate:')) {
+    const [, orderId, stars] = userInput.value.split(':');
+    return saveRating(env, from, orderId, parseInt(stars, 10) || 3, lang);
   }
 
   const isRestart = RESTART_WORDS.includes(word);
 
-  // A human is expected to be handling this chat — stay quiet unless the
-  // customer explicitly restarts the bot.
-  if (state.state === 'human_handoff' && !isRestart) return;
+  // A human is handling this chat — stay quiet unless the customer
+  // restarts, or nobody has replied for a long time.
+  if (state.state === 'human_handoff' && !isRestart) {
+    const age = state.updated_at ? (Date.now() - new Date(state.updated_at).getTime()) / 3600000 : 0;
+    if (age < HANDOFF_RESUME_HOURS) return;
+    return startOrder(env, from, chosenLang);
+  }
 
-  if (isRestart || state.state === 'idle' || state.state === 'awaiting_cancel_confirm') {
-    return startOrder(env, from);
+  if (isRestart || ['idle', 'awaiting_cancel_confirm', 'awaiting_lang'].includes(state.state)) {
+    return startOrder(env, from, chosenLang);
+  }
+
+  if (state.state === 'awaiting_reorder' && userInput.kind === 'button') {
+    if (userInput.value === 'reorder' && ctx.reorderCart) {
+      return showAreaList(env, from, { ...ctx, cart: ctx.reorderCart, reorderCart: null });
+    }
+    return showProductList(env, from, { ...ctx, reorderCart: null }, 0);
   }
 
   if (userInput.kind === 'list' && userInput.value.startsWith('prod_more:')) {
     const page = parseInt(userInput.value.split(':')[1], 10) || 0;
-    await showProductList(env, from, ctx, page);
-    return;
+    return showProductList(env, from, ctx, page);
   }
 
   if (userInput.kind === 'list' && userInput.value.startsWith('prod:')) {
     const slug = userInput.value.slice(5);
-    const rows = await sbGet(env, `/rest/v1/products?slug=eq.${encodeURIComponent(slug)}&active=eq.true&select=slug,name,price,unit,category,short_desc,in_stock&limit=1`);
+    const rows = await sbGet(env, `/rest/v1/products?slug=eq.${encodeURIComponent(slug)}&active=eq.true&select=slug,name,name_te,price,unit,category,short_desc,in_stock&limit=1`);
     const product = rows[0];
-    if (!product || product.in_stock === false) { await sendText(env, from, 'Sorry, that item is not available right now.'); await showProductList(env, from, ctx, ctx.productPage || 0); return; }
-    await showQtyChoices(env, from, ctx, product);
-    return;
+    if (!product || product.in_stock === false) { await sendText(env, from, t(lang, 'item_gone')); return showProductList(env, from, ctx, ctx.productPage || 0); }
+    return showProduct(env, from, ctx, product);
   }
 
   if (state.state === 'awaiting_qty') {
     const p = ctx.pendingProduct;
-    if (!p) { await sendText(env, from, "Sorry, let's pick that item again."); await showProductList(env, from, ctx, ctx.productPage || 0); return; }
-    if (userInput.kind === 'list' && userInput.value === 'qty:other') {
-      await sendText(env, from, qtyPrompt(p));
-      return;
-    }
+    if (!p) return showProductList(env, from, ctx, ctx.productPage || 0);
+    if (userInput.kind === 'list' && userInput.value === 'qty:other') { await sendText(env, from, qtyPrompt(lang, p)); return; }
     let qty = null;
     if (userInput.kind === 'list' && userInput.value.startsWith('qty:')) qty = parseQty(p, userInput.value.slice(4));
     else if (userInput.kind === 'text') qty = parseQty(p, userInput.value);
-    if (qty === null) { await sendText(env, from, `Sorry, I couldn't read that amount. ${qtyPrompt(p)}`); return; }
-    await addToCart(env, from, ctx, p, qty);
-    return;
+    if (qty === null) { await sendText(env, from, t(lang, 'qty_bad') + qtyPrompt(lang, p)); return; }
+    if (CUTS[p.slug]) return askCut(env, from, ctx, p, qty);
+    return addToCart(env, from, ctx, p, qty);
+  }
+
+  if (state.state === 'awaiting_cut' && ctx.pendingProduct) {
+    const cuts = CUTS[ctx.pendingProduct.slug] || [];
+    let cut = null;
+    if (userInput.kind === 'list' && userInput.value.startsWith('cut:')) cut = cuts[parseInt(userInput.value.slice(4), 10)];
+    else if (userInput.kind === 'text') cut = cuts.find((c) => c.toLowerCase().startsWith(word.slice(0, 4))) || userInput.value.slice(0, 40);
+    if (cut) return addToCart(env, from, ctx, ctx.pendingProduct, ctx.pendingQty, cut);
   }
 
   if (state.state === 'awaiting_more_items' && userInput.kind === 'button') {
-    if (userInput.value === 'more_yes') { await showProductList(env, from, ctx, 0); return; }
+    if (userInput.value === 'more_yes') return showProductList(env, from, ctx, 0);
     if (userInput.value === 'cart_clear') {
-      await sendText(env, from, '🗑 Cart cleared.');
-      await showProductList(env, from, { ...ctx, cart: [] }, 0);
-      return;
+      await sendText(env, from, t(lang, 'cart_cleared'));
+      return showProductList(env, from, { ...ctx, cart: [] }, 0);
     }
     if (userInput.value === 'more_no') {
-      if (!ctx.cart || !ctx.cart.length) {
-        await sendText(env, from, 'Your cart is empty. Please pick at least one item.');
-        await showProductList(env, from, ctx, 0);
-        return;
-      }
-      await showAreaList(env, from, ctx);
-      return;
+      if (!ctx.cart || !ctx.cart.length) { await sendText(env, from, t(lang, 'cart_empty')); return showProductList(env, from, ctx, 0); }
+      return showAreaList(env, from, ctx);
     }
   }
 
   if (userInput.kind === 'list' && userInput.value.startsWith('area_more:')) {
     const page = parseInt(userInput.value.split(':')[1], 10) || 0;
-    await showAreaList(env, from, ctx, page);
-    return;
+    return showAreaList(env, from, ctx, page);
   }
 
-  if (state.state === 'awaiting_area' && userInput.kind === 'list' && userInput.value.startsWith('area:')) {
-    const areaId = userInput.value.slice(5);
-    const rows = await sbGet(env, `/rest/v1/delivery_areas?id=eq.${encodeURIComponent(areaId)}&select=id,name,delivery_fee&limit=1`);
-    const area = rows[0];
-    if (!area) { await sendText(env, from, 'Please pick an area from the list.'); return; }
-
-    const known = await sbGet(env, `/rest/v1/wa_customers?wa_id=eq.${encodeURIComponent(from)}&select=name,last_address,last_area&limit=1`);
-    const saved = parseSavedAddress(known[0]?.last_address);
-    const newCtx = { ...ctx, area };
-    // Offer the saved address only for the same area — a saved Miyapur
-    // address is no use for a Kondapur delivery.
-    const sameArea = !known[0]?.last_area || String(known[0].last_area).toLowerCase() === String(area.name).toLowerCase();
-    if (known[0]?.name && saved?.text && sameArea) {
-      newCtx.name = known[0].name;
-      newCtx.saved = saved;
-      await sendButtons(env, from, `Deliver to your saved address?\n👤 ${known[0].name}\n📍 ${saved.text}${saved.lat ? ' (location saved ✅)' : ''}`, [
-        { id: 'addr_yes', title: '✅ Yes, same' },
-        { id: 'addr_no', title: '📍 New address' },
-      ]);
-      await saveState(env, from, 'awaiting_address_confirm', newCtx);
-    } else if (known[0]?.name) {
-      await askLocation(env, from, { ...newCtx, name: known[0].name });
-    } else {
-      await sendText(env, from, '👤 What name should we put on the order?');
-      await saveState(env, from, 'awaiting_name', newCtx);
+  if (state.state === 'awaiting_area') {
+    if (userInput.kind === 'list' && userInput.value.startsWith('area:')) {
+      const rows = await sbGet(env, `/rest/v1/delivery_areas?id=eq.${encodeURIComponent(userInput.value.slice(5))}&select=id,name,delivery_fee&limit=1`);
+      if (rows[0]) return chooseArea(env, from, ctx, rows[0]);
     }
-    return;
+    if (userInput.kind === 'text') return searchArea(env, from, ctx, userInput.value);
   }
 
   if (state.state === 'awaiting_address_confirm' && userInput.kind === 'button') {
     if (userInput.value === 'addr_yes' && ctx.saved) {
       const s = ctx.saved;
-      await askPayment(env, from, { ...ctx, address: s.text, geo: s.lat ? { lat: s.lat, lng: s.lng } : null, saved: null });
-    } else {
-      await askLocation(env, from, { ...ctx, saved: null });
+      return askSlot(env, from, { ...ctx, address: s.text, geo: s.lat ? { lat: s.lat, lng: s.lng } : null, saved: null });
     }
-    return;
+    return askLocation(env, from, { ...ctx, saved: null });
   }
 
   if (state.state === 'awaiting_name' && userInput.kind === 'text') {
     const name = userInput.value.trim().slice(0, 80);
-    if (name.length < 2) { await sendText(env, from, 'Please type the name for the order.'); return; }
-    await askLocation(env, from, { ...ctx, name });
-    return;
+    if (name.length < 2) { await sendText(env, from, t(lang, 'name_bad')); return; }
+    return askLocation(env, from, { ...ctx, name });
   }
 
   if (state.state === 'awaiting_location') {
     if (userInput.kind === 'location') {
       const g = userInput.value;
-      await sendText(env, from, '📍 Got your location, thank you! ✅\n\nNow type your *house/flat no., building name and a landmark*.');
+      await sendText(env, from, t(lang, 'loc_got'));
       await saveState(env, from, 'awaiting_address', { ...ctx, geo: { lat: g.lat, lng: g.lng }, geoLabel: g.address || g.name || '' });
       return;
     }
     if (userInput.kind === 'text' && userInput.value.trim().length >= 5) {
-      await askPayment(env, from, { ...ctx, address: userInput.value.trim().slice(0, 300) });
-      return;
+      return askSlot(env, from, { ...ctx, address: userInput.value.trim().slice(0, 300) });
     }
-    await sendText(env, from, 'Please tap *Send location*, or type your full address (house no., street, landmark).');
+    await sendText(env, from, t(lang, 'loc_retry'));
     return;
   }
 
   if (state.state === 'awaiting_address' && userInput.kind === 'text') {
     const text = userInput.value.trim().slice(0, 300);
     const full = ctx.geoLabel && !text.includes(ctx.geoLabel) ? `${text} (${ctx.geoLabel})` : text;
-    await askPayment(env, from, { ...ctx, address: full.slice(0, 300), geoLabel: null });
-    return;
+    return askSlot(env, from, { ...ctx, address: full.slice(0, 300), geoLabel: null });
+  }
+
+  if (state.state === 'awaiting_slot' && userInput.kind === 'button' && SLOTS[userInput.value]) {
+    return askPayment(env, from, { ...ctx, slot: SLOTS[userInput.value] });
   }
 
   if (state.state === 'awaiting_payment' && userInput.kind === 'button') {
-    if (userInput.value === 'pay_cod') await finalizeCOD(env, from, ctx);
-    else if (userInput.value === 'pay_online') await finalizeOnline(env, from, ctx);
-    return;
+    if (userInput.value === 'pay_cod') return finalizeCOD(env, from, ctx);
+    if (userInput.value === 'pay_online') return finalizeOnline(env, from, ctx);
   }
 
-  await sendText(env, from, "Sorry, I didn't understand that. 🙏\nType *hi* to start an order, *cancel* to cancel one, or *talk* to reach our team.");
+  // Not understood. The second time in a row, hand over to a person
+  // instead of repeating the same help text.
+  if (fails >= 1) return requestHumanHelp(env, from, ctx, true);
+  await sendText(env, from, t(lang, 'not_understood'));
+  await saveState(env, from, state.state, { ...ctx, fails: fails + 1 });
 }
 
 // ── HTTP entry point ─────────────────────────────────────────
@@ -876,6 +1101,15 @@ module.exports = async (req, res) => {
     else if (msg.type === 'interactive' && msg.interactive?.type === 'button_reply') userInput = { kind: 'button', value: msg.interactive.button_reply.id };
     else if (msg.type === 'location' && msg.location) userInput = { kind: 'location', value: { lat: msg.location.latitude, lng: msg.location.longitude, name: msg.location.name || '', address: msg.location.address || '' } };
     else userInput = { kind: 'other', value: null };
+
+    // History for Admin → Chats + when they last wrote (24 h reply rule).
+    const inText = userInput.kind === 'text' ? userInput.value
+      : userInput.kind === 'location' ? `[location] ${userInput.value.address || userInput.value.name || ''} https://maps.google.com/?q=${userInput.value.lat},${userInput.value.lng}`
+      : (msg.type === 'interactive' ? `[tapped] ${msg.interactive?.list_reply?.title || msg.interactive?.button_reply?.title || ''}` : `[${msg.type}]`);
+    await Promise.all([
+      logMessage(env, from, 'in', 'customer', msg.type, inText),
+      sbUpsert(env, '/rest/v1/wa_customers', [{ wa_id: from, last_inbound_at: new Date().toISOString() }]),
+    ]);
 
     const state = await getState(env, from);
     await routeMessage(env, from, userInput, state);

@@ -734,6 +734,116 @@ module.exports = async (req, res) => {
       return;
     }
 
+    // ── WhatsApp chats (Admin → Chats) ──
+    if (action === 'wa-threads') {
+      const [mr, cr, sr] = await Promise.all([
+        rest(env, 'wa_messages?select=wa_id,direction,sender,body,created_at&order=created_at.desc&limit=1500'),
+        rest(env, 'wa_customers?select=wa_id,name,last_inbound_at,lang'),
+        rest(env, 'wa_conversation_state?select=wa_id,state,updated_at'),
+      ]);
+      const msgs = mr.ok ? await mr.json() : [];
+      const custs = cr.ok ? await cr.json() : [];
+      const states = sr.ok ? await sr.json() : [];
+      const byId = {};
+      for (const m of msgs) {
+        if (!byId[m.wa_id]) byId[m.wa_id] = { wa_id: m.wa_id, last: m, count: 0, unanswered: 0 };
+        byId[m.wa_id].count++;
+      }
+      // "Needs reply": customer messages after the last staff message, while
+      // the chat is handed to a person.
+      for (const t of Object.values(byId)) {
+        const thread = msgs.filter((m) => m.wa_id === t.wa_id);
+        for (const m of thread) { if (m.sender === 'staff') break; if (m.direction === 'in') t.unanswered++; }
+      }
+      const cmap = Object.fromEntries(custs.map((c) => [c.wa_id, c]));
+      const smap = Object.fromEntries(states.map((s) => [s.wa_id, s]));
+      const data = Object.values(byId).map((t) => ({
+        ...t,
+        name: cmap[t.wa_id]?.name || null,
+        last_inbound_at: cmap[t.wa_id]?.last_inbound_at || null,
+        handoff: smap[t.wa_id]?.state === 'human_handoff',
+      })).sort((a, b) => new Date(b.last.created_at) - new Date(a.last.created_at));
+      res.status(200).json({ data, setup: mr.ok });
+      return;
+    }
+
+    if (action === 'wa-thread') {
+      const waId = String(payload.waId || '').replace(/\D/g, '');
+      if (!waId) { res.status(400).json({ error: 'waId required' }); return; }
+      const [mr, cr, sr] = await Promise.all([
+        rest(env, `wa_messages?wa_id=eq.${waId}&select=id,direction,sender,msg_type,body,created_at&order=created_at.desc&limit=200`),
+        rest(env, `wa_customers?wa_id=eq.${waId}&select=name,last_inbound_at,last_area,lang`),
+        rest(env, `wa_conversation_state?wa_id=eq.${waId}&select=state,updated_at`),
+      ]);
+      const msgs = mr.ok ? (await mr.json()).reverse() : [];
+      const c = (cr.ok ? await cr.json() : [])[0] || {};
+      const s = (sr.ok ? await sr.json() : [])[0] || {};
+      res.status(200).json({ data: msgs, customer: c, state: s.state || 'idle' });
+      return;
+    }
+
+    if (action === 'wa-send') {
+      const waId = String(payload.waId || '').replace(/\D/g, '');
+      const text = String(payload.text || '').trim().slice(0, 4000);
+      if (!waId || !text) { res.status(400).json({ error: 'waId and text required' }); return; }
+      const { META_ACCESS_TOKEN, META_PHONE_NUMBER_ID } = process.env;
+      if (!META_ACCESS_TOKEN || !META_PHONE_NUMBER_ID) { res.status(500).json({ error: 'WhatsApp not configured' }); return; }
+      const cr = await rest(env, `wa_customers?wa_id=eq.${waId}&select=last_inbound_at`);
+      const last = ((cr.ok ? await cr.json() : [])[0] || {}).last_inbound_at;
+      if (!last || Date.now() - new Date(last).getTime() > 24 * 3600 * 1000) {
+        res.status(400).json({ error: 'WhatsApp only allows free replies within 24 hours of the customer\'s last message. Ask them to message the Angadi number again, or call them.' });
+        return;
+      }
+      const wr = await fetch(`https://graph.facebook.com/v25.0/${META_PHONE_NUMBER_ID}/messages`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${META_ACCESS_TOKEN}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messaging_product: 'whatsapp', to: waId, type: 'text', text: { body: text } }),
+      });
+      if (!wr.ok) { const tx = await wr.text(); res.status(502).json({ error: 'WhatsApp send failed: ' + tx.slice(0, 300) }); return; }
+      await rest(env, 'wa_messages', { method: 'POST', headers: { Prefer: 'return=minimal' },
+        body: JSON.stringify([{ wa_id: waId, direction: 'out', sender: 'staff', msg_type: 'text', body: text }]) });
+      // Keep the bot quiet while staff are talking (it wakes on "hi").
+      await rest(env, 'wa_conversation_state', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify([{ wa_id: waId, state: 'human_handoff', updated_at: new Date().toISOString() }]) });
+      res.status(200).json({ ok: true });
+      return;
+    }
+
+    if (action === 'wa-bot-resume') {
+      const waId = String(payload.waId || '').replace(/\D/g, '');
+      if (!waId) { res.status(400).json({ error: 'waId required' }); return; }
+      await rest(env, `wa_conversation_state?wa_id=eq.${waId}`, { method: 'PATCH',
+        body: JSON.stringify({ state: 'idle', updated_at: new Date().toISOString() }) });
+      res.status(200).json({ ok: true });
+      return;
+    }
+
+    // "Orders are open" message to past WhatsApp customers. Uses the
+    // approved marketing template "orders_open" ({{1}} = delivery day,
+    // {{2}} = order-by time). Skips anyone who replied STOP.
+    if (action === 'wa-broadcast-open') {
+      const { META_ACCESS_TOKEN, META_PHONE_NUMBER_ID } = process.env;
+      if (!META_ACCESS_TOKEN || !META_PHONE_NUMBER_ID) { res.status(500).json({ error: 'WhatsApp not configured' }); return; }
+      const day = String(payload.day || '').slice(0, 40);
+      const until = String(payload.until || '').slice(0, 40);
+      if (!day || !until) { res.status(400).json({ error: 'day and until required' }); return; }
+      const cr = await rest(env, 'wa_customers?select=wa_id,opted_out&limit=2000');
+      const list = (cr.ok ? await cr.json() : []).filter((c) => !c.opted_out && /^\d{10,15}$/.test(c.wa_id));
+      if (payload.dryRun) { res.status(200).json({ ok: true, recipients: list.length }); return; }
+      let sent = 0, failed = 0, firstError = null;
+      for (const c of list) {
+        const wr = await fetch(`https://graph.facebook.com/v25.0/${META_PHONE_NUMBER_ID}/messages`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${META_ACCESS_TOKEN}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ messaging_product: 'whatsapp', to: c.wa_id, type: 'template',
+            template: { name: 'orders_open', language: { code: 'en' }, components: [{ type: 'body', parameters: [{ type: 'text', text: day }, { type: 'text', text: until }] }] } }),
+        });
+        if (wr.ok) sent++; else { failed++; if (!firstError) firstError = (await wr.text()).slice(0, 300); }
+      }
+      res.status(200).json({ ok: true, sent, failed, firstError });
+      return;
+    }
+
     if (action === 'db') {
       // An admin status change on a WhatsApp-bot order is also sent to the
       // customer's chat. Read the old status first so re-saving an order
