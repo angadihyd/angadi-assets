@@ -36,7 +36,8 @@
 //    partner-login {username, password}
 //    partner-orders {}                          → relevant orders
 //    partner-accept {orderId}                   → race-safe claim
-//    partner-advance {orderId, status}          → picked_up | out_for_delivery | delivered
+//    partner-advance {orderId, status, collection?} → picked_up | out_for_delivery | delivered
+//       collection (delivered, pay-on-delivery orders): cash | upi | unpaid
 //
 //  Required env vars: ADMIN_TOKEN, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
 //                     VAPID_PUBLIC, VAPID_PRIVATE (for notify-customers)
@@ -72,6 +73,7 @@ const TABLES = ['orders', 'delivery_boys', 'products', 'coupons', 'site_settings
 const OPS = ['select', 'insert', 'update', 'upsert', 'delete'];
 const CONFLICT_KEYS = { products: 'slug', site_settings: 'key', coupons: 'code' };
 const PARTNER_STATUSES = ['picked_up', 'out_for_delivery', 'delivered'];
+const COD_COLLECTIONS = ['cash', 'upi', 'unpaid'];
 
 function readJson(req) {
   return new Promise((resolve, reject) => {
@@ -566,10 +568,24 @@ module.exports = async (req, res) => {
         const patch = { status };
         if (status === 'picked_up') patch.picked_up_at = now;
         if (status === 'delivered') patch.delivered_at = now;
+        // How a pay-on-delivery order was settled at the door (the app asks for
+        // this on "Mark Delivered"). 'unpaid' makes it a due — see
+        // supabase-cod-dues.sql and api/_lib/cod-dues.js.
+        const collection = String(payload.collection || '');
+        const codPatch = (status === 'delivered' && COD_COLLECTIONS.includes(collection))
+          ? { cod_collection: collection, cod_collected_at: now, cod_collected_by: me.name || me.code }
+          : null;
+        const orderPath = `orders?order_id=eq.${encodeURIComponent(orderId)}&assigned_to=eq.${encodeURIComponent(me.code)}`;
         // only their own order
-        const r = await rest(env,
-          `orders?order_id=eq.${encodeURIComponent(orderId)}&assigned_to=eq.${encodeURIComponent(me.code)}`,
-          { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
+        let r = await rest(env, orderPath,
+          { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ ...patch, ...(codPatch || {}) }) });
+        if (!r.ok && codPatch) {
+          // The cod_* columns don't exist until supabase-cod-dues.sql is run.
+          // Never let that block a delivery — save the status on its own.
+          console.error('COD collection not saved (run supabase-cod-dues.sql?)', r.status, await r.text());
+          r = await rest(env, orderPath,
+            { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
+        }
         const rows = r.ok ? await r.json() : [];
         if (!rows.length) { res.status(403).json({ error: 'Not your order' }); return; }
         // keep partner availability in sync

@@ -18,6 +18,8 @@
 //    RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET   (online payment only)
 // ═══════════════════════════════════════════════════════════════
 
+const { findUnpaidDues, duesMessage } = require('./_lib/cod-dues');
+
 // ── Fallback prices if the products table is unreachable ──
 // Only currently-active products belong here — this list is used when the
 // products table is unreachable, so anything listed is sellable at that moment.
@@ -361,6 +363,13 @@ module.exports = async (req, res) => {
   if (isCOD) {
     if (total > COD_LIMIT) {
       res.status(400).json({ error: `Cash on Delivery is available for orders up to ₹${COD_LIMIT.toLocaleString('en-IN')}. Please pay online for this order.` });
+      return;
+    }
+    // A customer who took an earlier COD order without paying can still
+    // order, just not on cash until that's cleared (Admin → Dues).
+    const dues = await findUnpaidDues(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, phone10);
+    if (dues.count) {
+      res.status(400).json({ error: duesMessage(dues), codBlocked: true });
       return;
     }
     try {

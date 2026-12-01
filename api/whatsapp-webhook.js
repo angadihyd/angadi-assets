@@ -40,6 +40,7 @@
 // ═══════════════════════════════════════════════════════════════
 
 const crypto = require('crypto');
+const { findUnpaidDues, duesMessage } = require('./_lib/cod-dues');
 
 const COD_LIMIT = 5000; // ₹ — matches the website's COD limit
 const RESTART_WORDS = ['hi', 'hello', 'hey', 'menu', 'order', 'start'];
@@ -270,11 +271,21 @@ async function askPayment(env, to, ctx) {
   const total = Math.round(subtotal + (ctx.area.delivery_fee || 0));
   const summary = cart.map((i) => `• ${i.qty} ${i.unit} ${i.name} — ₹${Math.round(i.price * i.qty)}`).join('\n');
   await sendText(env, to, `🧾 Order summary:\n${summary}\n\nDelivery (${ctx.area.name}): ₹${ctx.area.delivery_fee || 0}\n*Total: ₹${total}*`);
-  await sendButtons(env, to, 'How would you like to pay?', [
-    { id: 'pay_cod', title: '💵 Cash on Delivery' },
-    { id: 'pay_online', title: '💳 Pay Online' },
-    { id: 'human_help', title: '💬 Talk to us' },
-  ]);
+  // Unpaid COD dues on this number → online payment only (Admin → Dues).
+  const dues = await findUnpaidDues(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, to);
+  if (dues.count) {
+    await sendText(env, to, `ℹ️ ${duesMessage(dues)}`);
+    await sendButtons(env, to, 'How would you like to pay?', [
+      { id: 'pay_online', title: '💳 Pay Online' },
+      { id: 'human_help', title: '💬 Talk to us' },
+    ]);
+  } else {
+    await sendButtons(env, to, 'How would you like to pay?', [
+      { id: 'pay_cod', title: '💵 Cash on Delivery' },
+      { id: 'pay_online', title: '💳 Pay Online' },
+      { id: 'human_help', title: '💬 Talk to us' },
+    ]);
+  }
   await saveState(env, to, 'awaiting_payment', { ...ctx, cart, subtotal, total });
 }
 
@@ -301,6 +312,13 @@ async function createRazorpayLink(env, { orderId, name, phone, amount }) {
 async function finalizeCOD(env, to, ctx) {
   if (ctx.total > COD_LIMIT) {
     await sendText(env, to, `Cash on Delivery is available for orders up to ₹${COD_LIMIT.toLocaleString('en-IN')}. Please choose Pay Online for this order.`);
+    await sendButtons(env, to, 'How would you like to pay?', [{ id: 'pay_online', title: '💳 Pay Online' }]);
+    return;
+  }
+  // Re-check here too: an old "Cash on Delivery" button can still be tapped.
+  const dues = await findUnpaidDues(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, to);
+  if (dues.count) {
+    await sendText(env, to, `ℹ️ ${duesMessage(dues)}`);
     await sendButtons(env, to, 'How would you like to pay?', [{ id: 'pay_online', title: '💳 Pay Online' }]);
     return;
   }

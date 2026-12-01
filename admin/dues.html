@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="manifest" href="manifest-admin.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Angadi Admin">
+<link rel="apple-touch-icon" href="/angadi/icon-180.png">
+<title>Dues — Angadi Admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700&family=DM+Sans:wght@300;400;500;600&family=Bebas+Neue&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+:root{
+  --clay:#C4622D;--clay-d:#7A3318;--clay-l:#E8956A;
+  --gold:#D4A017;--cream:#F6EDD8;
+  --ink:#080503;--ink-2:#100804;--ink-3:#1A0E06;
+  --border:rgba(196,98,45,0.2);--green:#4CAF50;--red:#E57373;--sidebar:180px;
+}
+body{font-family:'DM Sans',sans-serif;background:var(--ink);color:var(--cream);min-height:100vh;overflow-x:hidden;}
+::-webkit-scrollbar{width:3px;}::-webkit-scrollbar-track{background:var(--ink-2);}::-webkit-scrollbar-thumb{background:var(--clay);border-radius:2px;}
+.guard{position:fixed;inset:0;z-index:9999;background:var(--ink);display:flex;align-items:center;justify-content:center;}
+.guard.hidden{display:none;}
+.guard-box{text-align:center;padding:2rem;}
+.guard-box p{color:rgba(246,237,216,0.4);margin-bottom:1.5rem;}
+.guard-box a{background:linear-gradient(135deg,var(--clay),var(--clay-d));color:var(--cream);text-decoration:none;padding:0.8rem 2rem;border-radius:10px;font-weight:600;}
+.admin-layout{display:flex;min-height:100vh;}
+.admin-sidebar{width:var(--sidebar);min-width:var(--sidebar);background:var(--ink-2);border-right:1px solid var(--border);position:fixed;top:0;left:0;bottom:0;display:flex;flex-direction:column;z-index:100;overflow-y:auto;}
+.sidebar-logo{padding:1.5rem 1.2rem 1.2rem;border-bottom:1px solid var(--border);}
+.sidebar-logo-text{font-family:'Bebas Neue',sans-serif;font-size:1.3rem;color:var(--cream);letter-spacing:0.08em;}
+.sidebar-logo-text span{color:var(--gold);}
+.sidebar-logo-sub{font-size:0.6rem;font-family:'Space Mono',monospace;color:rgba(246,237,216,0.25);letter-spacing:0.1em;text-transform:uppercase;margin-top:0.2rem;}
+.sidebar-nav{flex:1;padding:1rem 0;}
+.sidebar-link{display:flex;align-items:center;gap:0.7rem;padding:0.75rem 1.2rem;font-size:0.82rem;font-weight:500;color:rgba(246,237,216,0.5);text-decoration:none;transition:all 0.25s;border-left:3px solid transparent;}
+.sidebar-link:hover{color:var(--cream);background:rgba(255,255,255,0.02);}
+.sidebar-link.active{color:var(--cream);background:rgba(196,98,45,0.1);border-left-color:var(--clay);}
+.sidebar-divider{height:1px;background:var(--border);margin:0.5rem 1.2rem;}
+.sidebar-bottom{padding:1rem 1.2rem;border-top:1px solid var(--border);}
+.sidebar-user{font-size:0.75rem;color:rgba(246,237,216,0.3);margin-bottom:0.5rem;}
+.sidebar-user strong{color:rgba(246,237,216,0.55);display:block;}
+.btn-logout{width:100%;background:none;border:1px solid rgba(229,115,115,0.2);color:rgba(229,115,115,0.6);border-radius:8px;padding:0.5rem;font-size:0.75rem;cursor:pointer;font-family:'DM Sans',sans-serif;}
+.btn-logout:hover{border-color:var(--red);color:var(--red);}
+.admin-main{margin-left:var(--sidebar);flex:1;min-width:0;}
+.admin-topbar{background:rgba(8,5,3,0.95);backdrop-filter:blur(20px);border-bottom:1px solid var(--border);padding:0 2rem;height:60px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:50;gap:1rem;}
+.topbar-title{font-family:'Playfair Display',serif;font-size:1.1rem;font-weight:700;color:var(--cream);}
+.topbar-title span{font-style:italic;color:var(--gold);}
+.admin-content{padding:2rem;}
+.btn-sm{background:rgba(196,98,45,0.1);border:1px solid var(--border);color:var(--clay-l);padding:0.45rem 0.9rem;border-radius:7px;font-size:0.75rem;cursor:pointer;font-family:'DM Sans',sans-serif;white-space:nowrap;}
+.btn-sm:hover{background:rgba(196,98,45,0.2);color:var(--cream);}
+.stats-row{display:flex;gap:1rem;flex-wrap:wrap;margin-bottom:1.5rem;}
+.mini-stat{background:var(--ink-3);border:1px solid var(--border);border-radius:12px;padding:0.9rem 1.2rem;display:flex;align-items:center;gap:0.8rem;min-width:150px;}
+.mini-stat-val{font-family:'Bebas Neue',sans-serif;font-size:1.5rem;line-height:1;color:var(--gold);}
+.mini-stat-label{font-size:0.66rem;color:rgba(246,237,216,0.35);letter-spacing:0.08em;text-transform:uppercase;margin-top:0.2rem;}
+.search-input{background:rgba(255,255,255,0.04);border:1px solid var(--border);border-radius:10px;padding:0.55rem 1rem;font-size:0.82rem;color:var(--cream);font-family:'DM Sans',sans-serif;outline:none;width:260px;max-width:100%;}
+.search-input::placeholder{color:rgba(246,237,216,0.25);}
+.search-input:focus{border-color:var(--clay);}
+.table-wrap{background:var(--ink-3);border:1px solid var(--border);border-radius:14px;overflow-x:auto;}
+table{width:100%;border-collapse:collapse;min-width:720px;}
+th{text-align:left;font-family:'Space Mono',monospace;font-size:0.64rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(246,237,216,0.35);padding:0.9rem 1rem;border-bottom:1px solid var(--border);white-space:nowrap;cursor:pointer;user-select:none;}
+th:hover{color:var(--clay-l);}
+td{padding:0.85rem 1rem;border-bottom:1px solid rgba(196,98,45,0.08);font-size:0.85rem;vertical-align:middle;}
+tr:last-child td{border-bottom:none;}
+tr:hover td{background:rgba(255,255,255,0.015);}
+.c-name{font-weight:600;color:var(--cream);}
+.c-phone{font-family:'Space Mono',monospace;font-size:0.82rem;color:var(--clay-l);}
+.c-area{font-size:0.78rem;color:rgba(246,237,216,0.45);}
+.pill{background:rgba(212,160,23,0.12);border:1px solid rgba(212,160,23,0.25);color:var(--gold);border-radius:100px;padding:0.15rem 0.6rem;font-size:0.72rem;font-weight:700;font-family:'Space Mono',monospace;}
+.wa-btn{background:rgba(37,211,102,0.12);border:1px solid rgba(37,211,102,0.3);color:#25D366;border-radius:7px;padding:0.35rem 0.7rem;font-size:0.72rem;text-decoration:none;white-space:nowrap;display:inline-block;}
+.wa-btn:hover{background:rgba(37,211,102,0.22);}
+.empty{padding:3rem 1rem;text-align:center;color:rgba(246,237,216,0.35);font-size:0.85rem;}
+.sec-title{font-family:'Playfair Display',serif;font-size:1.05rem;color:var(--cream);margin-bottom:0.3rem;}
+.sec-sub{font-size:0.78rem;color:rgba(246,237,216,0.45);margin-bottom:0.9rem;line-height:1.55;max-width:760px;}
+.sec-sub b{color:rgba(246,237,216,0.75);}
+.setup-note{background:rgba(212,160,23,0.1);border:1px solid rgba(212,160,23,0.35);color:var(--gold);border-radius:12px;padding:0.8rem 1rem;font-size:0.82rem;margin-bottom:1.2rem;line-height:1.5;}
+.setup-note code{font-family:'Space Mono',monospace;font-size:0.78rem;color:var(--cream);}
+.owe{font-family:'Bebas Neue',sans-serif;font-size:1.25rem;color:var(--red);}
+.o-line{font-size:0.78rem;color:rgba(246,237,216,0.65);white-space:nowrap;}
+.o-id{font-family:'Space Mono',monospace;font-size:0.74rem;color:var(--gold);}
+.days{font-family:'Space Mono',monospace;font-size:0.74rem;padding:0.15rem 0.55rem;border-radius:100px;background:rgba(255,255,255,0.05);color:rgba(246,237,216,0.6);white-space:nowrap;}
+.days.mid{background:rgba(212,160,23,0.14);color:var(--gold);}
+.days.late{background:rgba(229,115,115,0.16);color:var(--red);}
+.nowrap{white-space:nowrap;}
+.call-btn{background:rgba(100,181,246,0.1);border:1px solid rgba(100,181,246,0.3);color:#64B5F6;border-radius:7px;padding:0.35rem 0.7rem;font-size:0.72rem;text-decoration:none;display:inline-block;}
+.btn-ok,.btn-no{border-radius:7px;padding:0.35rem 0.7rem;font-size:0.72rem;cursor:pointer;font-family:'DM Sans',sans-serif;margin:0.1rem 0.15rem 0.1rem 0;}
+.btn-ok{background:rgba(76,175,80,0.12);border:1px solid rgba(76,175,80,0.35);color:var(--green);}
+.btn-no{background:rgba(229,115,115,0.1);border:1px solid rgba(229,115,115,0.35);color:var(--red);}
+.menu-toggle{display:none;background:none;border:1px solid var(--border);color:var(--cream);width:36px;height:36px;border-radius:8px;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;font-size:1.1rem;}
+.sidebar-backdrop{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:99;}
+.sidebar-backdrop.show{display:block;}
+@media(max-width:900px){
+  .menu-toggle{display:flex;}
+  .admin-sidebar{width:230px;min-width:230px;transform:translateX(-100%);transition:transform 0.25s ease;box-shadow:24px 0 48px rgba(0,0,0,0.5);}
+  .admin-sidebar.open{transform:translateX(0);}
+  .admin-main{margin-left:0;}
+  .sidebar-link{padding:0.75rem 1.2rem;justify-content:flex-start;}
+  .admin-content{padding:1rem;}
+  .admin-topbar{padding:0 1rem;flex-wrap:wrap;height:auto;padding-top:0.7rem;padding-bottom:0.7rem;}
+}
+</style>
+</head>
+<body>
+<div class="guard hidden" id="guard">
+  <div class="guard-box"><h1 style="font-family:'Playfair Display',serif;">Admin only</h1><p>Please log in first.</p><a href="dashboard.html">Go to login</a></div>
+</div>
+
+<div class="admin-layout" id="adminLayout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop" onclick="closeAdminSidebar()"></div>
+  <aside class="admin-sidebar" id="adminSidebar">
+    <div class="sidebar-logo">
+      <div class="sidebar-logo-text">ANGADI <span>↗</span></div>
+      <div class="sidebar-logo-sub">Admin Panel</div>
+    </div>
+    <nav class="sidebar-nav">
+      <a class="sidebar-link" href="dashboard.html"><span class="icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><line x1="5" y1="20" x2="5" y2="12"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="19" y1="20" x2="19" y2="9"/></svg></span> <span>Dashboard</span></a>
+      <a class="sidebar-link" href="orders.html"><span class="icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5"/><line x1="12" y1="13" x2="12" y2="21"/></svg></span> <span>Orders</span></a>
+      <a class="sidebar-link" href="customers.html"><span class="icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 20v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="3.5"/><path d="M21 20v-2a4 4 0 0 0-3-3.8"/></svg></span> <span>Customers</span></a>
+      <a class="sidebar-link active" href="dues.html"><span class="icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4h10M7 9h10M10 4c4 0 4 9 0 9H7l7 7"/></svg></span> <span>Dues</span></a>
+      <a class="sidebar-link" href="products.html"><span class="icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 13.4L11 3.8H4v7l9.6 9.6a2 2 0 0 0 2.8 0l4.2-4.2a2 2 0 0 0 0-2.8z"/><circle cx="8" cy="8" r="1.4"/></svg></span> <span>Products</span></a>
+      <div class="sidebar-divider"></div>
+      <a class="sidebar-link" href="delivery.html"><span class="icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6h11v10H2z"/><path d="M13 9h4l4 4v3h-8z"/><circle cx="6.5" cy="18.5" r="1.6"/><circle cx="17.5" cy="18.5" r="1.6"/></svg></span> <span>Delivery</span></a>
+      <a class="sidebar-link" href="delivery-areas.html"><span class="icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg></span> <span>Delivery Areas</span></a>
+      <a class="sidebar-link" href="order-windows.html"><span class="icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg></span> <span>Order Windows</span></a>
+      <a class="sidebar-link" href="analytics.html"><span class="icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg></span> <span>Analytics</span></a>
+      <div class="sidebar-divider"></div>
+      <a class="sidebar-link" href="../shop.html" target="_blank"><span class="icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/><path d="M2 3h3l2.6 12.4a1.5 1.5 0 0 0 1.5 1.2h7.9a1.5 1.5 0 0 0 1.5-1.2L20.5 8H6"/></svg></span> <span>View Shop</span></a>
+    </nav>
+    <div class="sidebar-bottom">
+      <div class="sidebar-user">Logged in as<strong>Admin</strong></div>
+      <button class="btn-logout" onclick="adminLogout()"><span>Logout</span></button>
+    </div>
+  </aside>
+  <script>
+    function toggleAdminSidebar(){document.getElementById('adminSidebar').classList.toggle('open');document.getElementById('sidebarBackdrop').classList.toggle('show');}
+    function closeAdminSidebar(){document.getElementById('adminSidebar').classList.remove('open');document.getElementById('sidebarBackdrop').classList.remove('show');}
+    document.querySelectorAll('.sidebar-link').forEach(function(a){a.addEventListener('click',closeAdminSidebar);});
+  </script>
+
+  <main class="admin-main">
+    <div class="admin-topbar">
+      <button class="menu-toggle" onclick="toggleAdminSidebar()" aria-label="Menu">☰</button>
+      <div class="topbar-title">Unpaid <span>Dues</span></div>
+      <div style="display:flex;gap:0.6rem;align-items:center;flex-wrap:wrap;">
+        <button class="btn-sm" onclick="load()">↻ Refresh</button>
+      </div>
+    </div>
+
+    <div class="admin-content">
+      <div class="setup-note" id="setupNote" hidden>
+        <strong>One-time setup needed.</strong> Run <code>supabase-cod-dues.sql</code> in Supabase → SQL Editor.
+        Until then, delivery partners' "Cash / UPI / Not paid" answers can't be saved.
+      </div>
+
+      <div class="stats-row" id="statsRow"></div>
+
+      <h2 class="sec-title">Customers who owe money</h2>
+      <p class="sec-sub">The delivery partner marked these orders <b>Not paid</b>. While a customer is on this list they can't choose Cash on Delivery again (website or WhatsApp). They can still pay online.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Customer</th><th>Orders</th><th>Owes</th><th>Pending</th><th>Remind</th><th>Mark paid</th></tr></thead>
+          <tbody id="dueRows"><tr><td colspan="6" class="empty">Loading…</td></tr></tbody>
+        </table>
+      </div>
+
+      <h2 class="sec-title" style="margin-top:2.2rem;">Delivered, payment not recorded</h2>
+      <p class="sec-sub">Pay-on-delivery orders delivered in the last <b>14 days</b> with no Cash / UPI / Not paid answer. For example, marked delivered from the admin side, or before this feature existed. Check with the partner, then record it.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Order</th><th>Customer</th><th>Amount</th><th>Delivered</th><th>Partner</th><th>Record payment</th></tr></thead>
+          <tbody id="unknownRows"><tr><td colspan="6" class="empty">Loading…</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+</div>
+
+<script src="admin-api.js"></script>
+<script>
+if (!AdminAPI.isAdmin()) {
+  document.getElementById('guard').classList.remove('hidden');
+  document.getElementById('adminLayout').style.display = 'none';
+}
+function adminLogout(){ AdminAPI.logout(); window.location.href='dashboard.html'; }
+
+const DAY = 86400000;
+const RECENT_DAYS = 14;
+let orders = [];
+
+function last10(p){ return String(p||'').replace(/\D/g,'').slice(-10); }
+function fmt(n){ return '₹' + Number(n||0).toLocaleString('en-IN'); }
+function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function fmtDate(iso){ return iso ? new Date(iso).toLocaleDateString('en-IN',{day:'numeric',month:'short'}) : '—'; }
+function daysSince(iso){ return iso ? Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / DAY)) : 0; }
+function owed(o){ return Math.max(0, Number(o.total||0) - Number(o.refunded_amount||0)); }
+
+// Same rule as the delivery app: only an online order with a recorded
+// payment is prepaid. Everything else was cash to collect at the door.
+function paidOnline(o){ return o.payment !== 'cod' && !!o.payment_id; }
+function isDelivered(o){ return o.status === 'delivered' || o.status === 'completed'; }
+function deliveredAt(o){ return o.delivered_at || o.placed_at; }
+
+async function load(){
+  const r = await AdminAPI.db('orders','select',{ order:'placed_at.desc', limit:1000 });
+  if (r.error){
+    const msg = '<tr><td colspan="6" class="empty">Could not load orders. '+esc(r.error)+'</td></tr>';
+    document.getElementById('dueRows').innerHTML = msg;
+    document.getElementById('unknownRows').innerHTML = msg;
+    return;
+  }
+  orders = r.data || [];
+  // The cod_* columns only exist after supabase-cod-dues.sql has been run.
+  document.getElementById('setupNote').hidden = !(orders.length && !('cod_collection' in orders[0]));
+  render();
+}
+
+function groupDues(){
+  const byPhone = new Map();
+  orders.filter(o => o.cod_collection === 'unpaid').forEach(o => {
+    const c = o.customer || {};
+    const phone = last10(c.phone);
+    const key = phone || o.order_id;
+    let g = byPhone.get(key);
+    if (!g){ g = { phone, name: c.name || '—', orders: [], total: 0, oldest: null }; byPhone.set(key, g); }
+    g.orders.push(o);
+    g.total += owed(o);
+    const d = deliveredAt(o);
+    if (!g.oldest || new Date(d) < new Date(g.oldest)) g.oldest = d;
+  });
+  return [...byPhone.values()].sort((a,b) => new Date(a.oldest) - new Date(b.oldest));
+}
+
+function reminderText(g){
+  const first = (g.name && g.name !== '—') ? ' ' + g.name.split(' ')[0] : '';
+  const ids = g.orders.map(o => o.order_id).join(', ');
+  const days = daysSince(g.oldest);
+  if (days < 3) {
+    return 'Hi' + first + ', this is Angadi 🙏 Thank you for your order ' + ids + '. '
+      + 'The payment of ' + fmt(g.total) + ' is still pending. You can pay by UPI or cash. Please reply here once it is done. Thank you!';
+  }
+  return 'Hi' + first + ', a gentle reminder from Angadi. ' + fmt(g.total) + ' for order ' + ids
+    + ' (delivered ' + fmtDate(g.oldest) + ') is still pending. Please pay at the earliest by UPI or cash. '
+    + 'If anything was wrong with the order, just reply here and we will sort it out.';
+}
+
+function render(){
+  const dues = groupDues();
+  const cutoff = Date.now() - RECENT_DAYS * DAY;
+  const unknown = orders.filter(o => isDelivered(o) && !paidOnline(o) && !o.cod_collection
+    && new Date(deliveredAt(o)).getTime() >= cutoff);
+
+  const totalOwed = dues.reduce((s,g) => s + g.total, 0);
+  const oldest = dues.length ? daysSince(dues[0].oldest) : 0;
+  const stat = (val,label,warn) => '<div class="mini-stat"><div><div class="mini-stat-val"'+(warn?' style="color:var(--red)"':'')+'>'+val+'</div><div class="mini-stat-label">'+label+'</div></div></div>';
+  document.getElementById('statsRow').innerHTML =
+    stat(fmt(totalOwed), 'Total pending', totalOwed > 0) +
+    stat(dues.length, 'Customers owing', dues.length > 0) +
+    stat(dues.length ? oldest + (oldest === 1 ? ' day' : ' days') : '—', 'Oldest due') +
+    stat(unknown.length, 'Not recorded (14 days)');
+
+  const dueBody = document.getElementById('dueRows');
+  if (!dues.length){
+    dueBody.innerHTML = '<tr><td colspan="6" class="empty">Nobody owes money right now. 🎉</td></tr>';
+  } else {
+    dueBody.innerHTML = dues.map(g => {
+      const days = daysSince(g.oldest);
+      const wa = g.phone ? 'https://wa.me/91'+g.phone+'?text='+encodeURIComponent(reminderText(g)) : '';
+      const call = g.phone ? 'tel:+91'+g.phone : '';
+      const orderList = g.orders.map(o => '<div class="o-line"><span class="o-id">'+esc(o.order_id)+'</span> '+fmt(owed(o))+' · '+fmtDate(deliveredAt(o))
+        + (o.cod_collected_by ? ' · <span class="c-area">'+esc(o.cod_collected_by)+'</span>' : '') + '</div>').join('');
+      const payBtns = g.orders.map(o => '<button class="btn-ok" onclick="markPaid(\''+esc(o.order_id)+'\')">'+(g.orders.length>1?esc(o.order_id)+' paid':'Paid')+'</button>').join('');
+      return '<tr>'
+        + '<td><div class="c-name">'+esc(g.name)+'</div><div class="c-phone">'+esc(g.phone||'no phone')+'</div></td>'
+        + '<td>'+orderList+'</td>'
+        + '<td><span class="owe">'+fmt(g.total)+'</span></td>'
+        + '<td><span class="days '+(days>=7?'late':days>=3?'mid':'')+'">'+days+(days===1?' day':' days')+'</span></td>'
+        + '<td class="nowrap">'+(wa?'<a class="wa-btn" href="'+wa+'" target="_blank" rel="noopener">WhatsApp</a> ':'')+(call?'<a class="call-btn" href="'+call+'">Call</a>':'')+'</td>'
+        + '<td class="nowrap">'+payBtns+'</td>'
+        + '</tr>';
+    }).join('');
+  }
+
+  const unkBody = document.getElementById('unknownRows');
+  if (!unknown.length){
+    unkBody.innerHTML = '<tr><td colspan="6" class="empty">Every recent cash order has a payment recorded.</td></tr>';
+  } else {
+    unkBody.innerHTML = unknown.map(o => {
+      const c = o.customer || {};
+      return '<tr>'
+        + '<td><span class="o-id">'+esc(o.order_id)+'</span></td>'
+        + '<td><div class="c-name">'+esc(c.name||'—')+'</div><div class="c-phone">'+esc(last10(c.phone)||'')+'</div></td>'
+        + '<td>'+fmt(owed(o))+'</td>'
+        + '<td><span class="c-area">'+fmtDate(deliveredAt(o))+'</span></td>'
+        + '<td><span class="c-area">'+esc(o.accepted_by||o.assigned_to||'—')+'</span></td>'
+        + '<td class="nowrap"><button class="btn-ok" onclick="record(\''+esc(o.order_id)+'\',\'cash\')">Paid</button> '
+        + '<button class="btn-no" onclick="record(\''+esc(o.order_id)+'\',\'unpaid\')">Not paid</button></td>'
+        + '</tr>';
+    }).join('');
+  }
+}
+
+async function save(orderId, values){
+  const r = await AdminAPI.db('orders','update',{ match:{ order_id: orderId }, values });
+  if (r.error){ alert('Could not save. ' + r.error + (r.raw && r.raw.detail ? '\n' + JSON.stringify(r.raw.detail) : '')); return false; }
+  return true;
+}
+async function markPaid(orderId){
+  const o = orders.find(x => x.order_id === orderId);
+  if (!confirm('Mark ' + orderId + ' as paid (' + fmt(o ? owed(o) : 0) + ')?\nThis clears the due, and the customer can choose Cash on Delivery again.')) return;
+  if (await save(orderId, { cod_collection:'paid_later', cod_collected_at:new Date().toISOString(), cod_collected_by:'admin' })) load();
+}
+async function record(orderId, value){
+  if (value === 'unpaid' && !confirm('Mark ' + orderId + ' as NOT PAID?\nIt moves to the dues list and the customer can\'t choose Cash on Delivery until it is paid.')) return;
+  if (await save(orderId, { cod_collection:value, cod_collected_at:new Date().toISOString(), cod_collected_by:'admin' })) load();
+}
+
+if (AdminAPI.isAdmin()) load();
+</script>
+</body>
+</html>

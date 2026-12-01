@@ -17,6 +17,7 @@
 // ═══════════════════════════════════════════════════════════════
 
 const COD_LIMIT = 5000; // ₹ — matches api/create-order.js and the checkout note
+const { findUnpaidDues, duesMessage } = require('./_lib/cod-dues');
 
 function readJson(req) {
   return new Promise((resolve, reject) => {
@@ -83,6 +84,11 @@ module.exports = async (req, res) => {
     }
     if (Number(order.total || 0) > COD_LIMIT) {
       res.status(400).json({ error: `Cash on Delivery is available up to ₹${COD_LIMIT.toLocaleString('en-IN')}. Please try the payment again or message us on WhatsApp.` });
+      return;
+    }
+    const dues = await findUnpaidDues(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, phone);
+    if (dues.count) {
+      res.status(400).json({ error: duesMessage(dues), codBlocked: true });
       return;
     }
 

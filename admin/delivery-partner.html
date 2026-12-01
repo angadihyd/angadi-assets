@@ -145,6 +145,22 @@ body{
 .map-footer{display:flex;gap:0.5rem;padding:0.8rem 1.2rem;border-top:1px solid var(--border);}
 .map-btn{flex:1;display:flex;align-items:center;justify-content:center;gap:0.4rem;padding:0.55rem;border-radius:8px;font-size:0.78rem;font-weight:600;text-decoration:none;}
 
+/* ── PAYMENT SHEET (Mark Delivered on a pay-on-delivery order) ── */
+.pay-sheet{background:var(--ink-2);border:1px solid var(--border);border-radius:16px;width:100%;max-width:420px;padding:1.3rem 1.2rem 1.1rem;}
+.pay-sheet h3{font-family:'Playfair Display',serif;font-size:1.15rem;color:var(--cream);}
+.pay-sheet .pay-sub{font-size:0.78rem;color:rgba(246,237,216,0.5);margin-top:0.25rem;line-height:1.5;}
+.pay-sheet .pay-amt{font-family:'Bebas Neue',sans-serif;font-size:2.2rem;color:var(--gold);line-height:1;margin:0.8rem 0 1rem;}
+.pay-choice{display:block;width:100%;text-align:left;padding:0.85rem 1rem;border-radius:12px;margin-bottom:0.55rem;font-family:'DM Sans',sans-serif;font-size:0.92rem;font-weight:700;cursor:pointer;border:1px solid;}
+.pay-choice small{display:block;font-weight:400;font-size:0.72rem;opacity:0.75;margin-top:0.15rem;}
+.pay-choice.cash{background:rgba(76,175,80,0.14);border-color:rgba(76,175,80,0.45);color:#8FD392;}
+.pay-choice.upi{background:rgba(100,181,246,0.12);border-color:rgba(100,181,246,0.4);color:#8EC8F7;}
+.pay-choice.unpaid{background:rgba(229,115,115,0.1);border-color:rgba(229,115,115,0.4);color:#EF9A9A;}
+.pay-choice:disabled{opacity:0.5;cursor:wait;}
+.pay-cancel{display:block;width:100%;background:none;border:none;color:rgba(246,237,216,0.4);font-size:0.8rem;padding:0.5rem;cursor:pointer;font-family:'DM Sans',sans-serif;}
+.pay-tag{margin-top:0.25rem;border-radius:6px;padding:0.2rem 0.45rem;font-size:0.66rem;font-weight:700;font-family:'Space Mono',monospace;white-space:nowrap;}
+.pay-tag.cash,.pay-tag.upi{background:rgba(76,175,80,0.15);border:1px solid rgba(76,175,80,0.4);color:#7BC67E;}
+.pay-tag.unpaid{background:rgba(229,115,115,0.15);border:1px solid rgba(229,115,115,0.45);color:#EF9A9A;}
+
 /* ── TOAST ── */
 @keyframes fadeToast{0%{opacity:0;transform:translateX(-50%) translateY(10px)}15%{opacity:1;transform:translateX(-50%) translateY(0)}80%{opacity:1}100%{opacity:0;transform:translateX(-50%) translateY(-10px)}}
 </style>
@@ -160,6 +176,19 @@ body{
       Delivery Partner
     </div>
     <button class="btn-logout" onclick="logout()">Logout</button>
+  </div>
+</div>
+
+<!-- PAYMENT SHEET — shown on "Mark Delivered" for pay-on-delivery orders -->
+<div class="map-overlay" id="payModal" onclick="if(event.target===this)closePay()">
+  <div class="pay-sheet" role="dialog" aria-labelledby="payTitle">
+    <h3 id="payTitle">How did the customer pay?</h3>
+    <div class="pay-sub" id="payWho"></div>
+    <div class="pay-amt" id="payAmt"></div>
+    <button class="pay-choice cash" onclick="confirmDelivered('cash')">Cash received<small>I have the cash in hand</small></button>
+    <button class="pay-choice upi" onclick="confirmDelivered('upi')">UPI received<small>I saw the payment succeed on their phone</small></button>
+    <button class="pay-choice unpaid" onclick="confirmDelivered('unpaid')">Not paid<small>Customer took the order without paying. The office will follow up.</small></button>
+    <button class="pay-cancel" onclick="closePay()">Cancel. Not delivered yet</button>
   </div>
 </div>
 
@@ -201,10 +230,14 @@ let allOrders = [];
 // meant a partner could hand over an unpaid order without collecting, and an
 // order switched to pay-on-delivery looked identical to a prepaid one.
 function isPaidOnline(o){ return o.payment !== 'cod' && !!o.paymentId; }
+const COLLECTION_LABEL = { cash:'CASH RECEIVED', upi:'UPI RECEIVED', unpaid:'NOT PAID', paid_later:'PAID LATER' };
 function payBadge(o){
-  return isPaidOnline(o)
-    ? '<div class="pay-done">PAID &middot; no cash</div>'
-    : '<div class="pay-collect">COLLECT ' + fmt(o.total||0) + '</div>';
+  if (isPaidOnline(o)) return '<div class="pay-done">PAID &middot; no cash</div>';
+  if (o.codCollection) {
+    const cls = o.codCollection === 'unpaid' ? 'unpaid' : 'cash';
+    return '<div class="pay-tag ' + cls + '">' + (COLLECTION_LABEL[o.codCollection] || o.codCollection) + '</div>';
+  }
+  return '<div class="pay-collect">COLLECT ' + fmt(o.total||0) + '</div>';
 }
 function deliveryDateChip(o){
   const d = o.customer && o.customer.delivery_date;
@@ -215,7 +248,7 @@ function deliveryDateChip(o){
 }
 function fromDb(r){
   return { orderId:r.order_id, customer:r.customer, items:r.items, total:r.total,
-    payment:r.payment, paymentId:r.payment_id, status:r.status,
+    payment:r.payment, paymentId:r.payment_id, status:r.status, codCollection:r.cod_collection||null,
     assignedTo:r.assigned_to, acceptedBy:r.accepted_by,
     readyAt:r.ready_at, placedAt:r.placed_at };
 }
@@ -337,7 +370,7 @@ function renderOrders(){
     let actionBtn = '';
     if (o.status==='assigned')              actionBtn = `<button class="btn-action btn-deliver" onclick="advance('${o.orderId}','picked_up')">Reached Store · Confirm Pickup</button>`;
     else if (o.status==='picked_up')        actionBtn = `<button class="btn-action btn-deliver" onclick="advance('${o.orderId}','out_for_delivery')">Start Delivery</button>`;
-    else if (o.status==='out_for_delivery') actionBtn = `<button class="btn-action btn-deliver" onclick="advance('${o.orderId}','delivered')">Mark Delivered</button>`;
+    else if (o.status==='out_for_delivery') actionBtn = `<button class="btn-action btn-deliver" onclick="markDelivered('${o.orderId}')">Mark Delivered</button>`;
     else                                    actionBtn = `<div class="btn-action btn-delivered">Delivered</div>`;
 
     return `
@@ -367,13 +400,45 @@ function renderOrders(){
   }).join('');
 }
 
-async function advance(orderId, newStatus){
+async function advance(orderId, newStatus, collection){
   // status timestamps + delivery_boys sync happen server-side
-  const r = await AdminAPI.partner('partner-advance', { orderId, status: newStatus });
-  if (r.error){ showToast(''+r.error); return; }
-  if (newStatus==='delivered') showToast('Order '+orderId+' delivered!');
+  const body = { orderId, status: newStatus };
+  if (collection) body.collection = collection;
+  const r = await AdminAPI.partner('partner-advance', body);
+  if (r.error){ showToast(''+r.error); return false; }
+  if (newStatus==='delivered'){
+    showToast(collection==='unpaid' ? 'Delivered. Marked NOT PAID, office will follow up' : 'Order '+orderId+' delivered!');
+  }
   else showToast('✓ '+orderId+' → '+(STAGE_LABEL[newStatus]||newStatus));
   await refresh();
+  return true;
+}
+
+// A prepaid order is just delivered. A pay-on-delivery order must say how it
+// was paid first, so a customer who doesn't pay becomes a recorded due
+// (Admin → Dues) instead of silently disappearing.
+let payOrderId = null;
+function markDelivered(orderId){
+  const o = allOrders.find(x => x.orderId === orderId);
+  if (!o || isPaidOnline(o)) { advance(orderId, 'delivered'); return; }
+  payOrderId = orderId;
+  document.getElementById('payWho').textContent = (o.customer?.name || 'Customer') + ' · ' + orderId;
+  document.getElementById('payAmt').textContent = fmt(o.total || 0);
+  document.querySelectorAll('#payModal .pay-choice').forEach(b => b.disabled = false);
+  document.getElementById('payModal').classList.add('open');
+}
+function closePay(){
+  payOrderId = null;
+  document.getElementById('payModal').classList.remove('open');
+}
+async function confirmDelivered(collection){
+  if (!payOrderId) return;
+  if (collection === 'unpaid' && !confirm('Mark as NOT PAID? The office will contact the customer for the money.')) return;
+  document.querySelectorAll('#payModal .pay-choice').forEach(b => b.disabled = true);
+  const id = payOrderId;
+  const ok = await advance(id, 'delivered', collection);
+  if (ok) closePay();
+  else document.querySelectorAll('#payModal .pay-choice').forEach(b => b.disabled = false);
 }
 
 // ── NEW-OFFER ALERTS ──
@@ -418,7 +483,7 @@ function closeMap(){
   document.getElementById('mapModal').classList.remove('open');
   document.getElementById('mapFrame').src='';
 }
-document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMap();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeMap();closePay();}});
 
 // ── TOAST ──
 function showToast(msg){
