@@ -818,6 +818,39 @@ module.exports = async (req, res) => {
       return;
     }
 
+    // Submits (or lists) the WhatsApp message templates the bot uses
+    // outside the 24 h window. Meta reviews them; status shows in
+    // WhatsApp Manager → Message templates.
+    if (action === 'wa-templates') {
+      const { META_ACCESS_TOKEN } = process.env;
+      const MSG_ACCOUNT = process.env.META_MESSAGING_ACCOUNT_ID || '3061533697384166';
+      const G = `https://graph.facebook.com/v25.0/${MSG_ACCOUNT}/message_templates`;
+      const H = { Authorization: `Bearer ${META_ACCESS_TOKEN}`, 'Content-Type': 'application/json' };
+      const TEMPLATES = [
+        { name: 'order_update', category: 'UTILITY', language: 'en', components: [{ type: 'BODY',
+          text: 'Update on your Angadi order {{1}}: {{2}}.\n\nReply hi to order again, or talk to reach our team.',
+          example: { body_text: [['ANG-12345', 'out for delivery']] } }] },
+        { name: 'new_order_alert', category: 'UTILITY', language: 'en', components: [{ type: 'BODY',
+          text: 'New WhatsApp order {{1}} for {{2}} in {{3}}. Open Angadi Admin, Orders, for the details.',
+          example: { body_text: [['ANG-12345', '₹1,149', 'Miyapur']] } }] },
+        { name: 'orders_open', category: 'MARKETING', language: 'en', components: [{ type: 'BODY',
+          text: 'Angadi orders are open for {{1}}! Village-fresh meat, cut on the day of delivery.\n\nOrder before {{2}}: just reply hi here.\n\nReply STOP to stop these messages.',
+          example: { body_text: [['Sunday, 13 Dec', 'Saturday 9 PM']] } }] },
+      ];
+      if (payload.create) {
+        const results = [];
+        for (const tpl of TEMPLATES) {
+          const r = await fetch(G, { method: 'POST', headers: H, body: JSON.stringify(tpl) });
+          results.push({ name: tpl.name, status: r.status, body: await r.json() });
+        }
+        res.status(200).json({ results });
+        return;
+      }
+      const r = await fetch(`${G}?fields=name,status,category,language,rejected_reason&limit=50`, { headers: H });
+      res.status(r.ok ? 200 : 502).json(await r.json());
+      return;
+    }
+
     // "Orders are open" message to past WhatsApp customers. Uses the
     // approved marketing template "orders_open" ({{1}} = delivery day,
     // {{2}} = order-by time). Skips anyone who replied STOP.
