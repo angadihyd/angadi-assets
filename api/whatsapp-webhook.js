@@ -529,6 +529,25 @@ module.exports = async (req, res) => {
 
   if (req.method === 'GET') {
     const url = new URL(req.url, 'http://x');
+    // TEMPORARY setup diagnostic (remove once inbound messages work):
+    // shows which accounts the app is subscribed to, using the server-side
+    // token. Gated by the verify token; never returns the access token.
+    if (url.searchParams.get('diag') && env.META_VERIFY_TOKEN
+        && url.searchParams.get('hub.verify_token') === env.META_VERIFY_TOKEN) {
+      const G = `https://graph.facebook.com/${GRAPH_VERSION}`;
+      const H = { Authorization: `Bearer ${env.META_ACCESS_TOKEN}` };
+      const ids = ['4677369005829497', '3061533697384166'];
+      const out = {};
+      const get = async (p) => { try { const r = await fetch(G + p, { headers: H }); return { status: r.status, body: await r.json() }; } catch (e) { return { error: String(e) }; } };
+      const post = async (p) => { try { const r = await fetch(G + p, { method: 'POST', headers: H }); return { status: r.status, body: await r.json() }; } catch (e) { return { error: String(e) }; } };
+      out.phone = await get(`/${env.META_PHONE_NUMBER_ID}?fields=display_phone_number,verified_name,name_status,status,platform_type,code_verification_status,quality_rating`);
+      for (const id of ids) out['subs_' + id] = await get(`/${id}/subscribed_apps`);
+      if (url.searchParams.get('diag') === 'subscribe') {
+        for (const id of ids) out['subscribe_' + id] = await post(`/${id}/subscribed_apps`);
+      }
+      res.status(200).json(out);
+      return;
+    }
     const mode = url.searchParams.get('hub.mode');
     const token = url.searchParams.get('hub.verify_token');
     const challenge = url.searchParams.get('hub.challenge');
