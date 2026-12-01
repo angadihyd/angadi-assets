@@ -532,8 +532,9 @@ async function chooseArea(env, to, ctx, area) {
       { id: 'addr_no', title: t(lang, 'b_new_addr') },
     ]);
     await saveState(env, to, 'awaiting_address_confirm', newCtx);
-  } else if (known?.name) {
-    await askLocation(env, to, { ...newCtx, name: known.name });
+  } else if (known?.name || ctx.profileName) {
+    // Use their saved or WhatsApp profile name instead of asking.
+    await askLocation(env, to, { ...newCtx, name: known?.name || ctx.profileName });
   } else {
     await sendText(env, to, t(lang, 'name_ask'));
     await saveState(env, to, 'awaiting_name', newCtx);
