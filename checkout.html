@@ -517,6 +517,11 @@ footer{background:var(--ink-2);border-top:1px solid var(--border);padding:2rem 4
               <textarea class="form-input" id="fnotes" rows="2" placeholder="Cut preferences, gate code, any special instructions…" style="resize:vertical;min-height:72px;"></textarea>
             </div>
 
+            <label style="display:flex;gap:.6rem;align-items:flex-start;margin:-0.4rem 0 1.4rem;font-size:0.82rem;color:rgba(246,237,216,0.65);cursor:pointer;line-height:1.45;">
+              <input type="checkbox" id="fwaopt" style="margin-top:3px;accent-color:#C4622D;width:16px;height:16px;flex:none;">
+              <span>Send me the weekly menu and order updates on WhatsApp <span style="opacity:.55;">(we never spam, reply STOP anytime)</span></span>
+            </label>
+
             <div class="step-nav">
               <button type="submit" class="btn-primary">Continue to Payment →</button>
             </div>
@@ -1047,6 +1052,7 @@ async function placeOrder(){
       },
       slot:  selectedSlot,
       notes: document.getElementById('fnotes').value,
+      wa_optin: !!(document.getElementById('fwaopt') && document.getElementById('fwaopt').checked),
     },
     items:    cart,
     subtotal: subtotal(),

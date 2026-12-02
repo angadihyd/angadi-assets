@@ -15,6 +15,10 @@
     {
       "path": "/api/admin?cron=sheet-sync",
       "schedule": "0 0 * * *"
+    },
+    {
+      "path": "/api/admin?cron=marketing",
+      "schedule": "30 4 * * *"
     }
   ],
   "rewrites": [

@@ -1126,6 +1126,8 @@ async function routeMessage(env, from, userInput, state) {
     if (CUTS[prod.slug]) return askCut(env, from, { ...ctx }, prod, qty);
     return addToCart(env, from, ctx, prod, qty);
   }
+  if (userInput.kind === 'button' && userInput.value === 'cart_continue') return showMenu(env, from, { ...ctx, reminded: false }, 0);
+  if (userInput.kind === 'button' && userInput.value === 'cart_clear') return showMenu(env, from, { ...ctx, cart: [], reminded: false }, 0);
   if (userInput.kind === 'button' && userInput.value === 'menu_list') return showProductList(env, from, ctx, 0);
   if (userInput.kind === 'button' && userInput.value.startsWith('menu_more:')) return showMenu(env, from, ctx, parseInt(userInput.value.split(':')[1], 10) || 0);
 

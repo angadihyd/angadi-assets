@@ -419,6 +419,20 @@ module.exports = async (req, res) => {
     return;
   }
 
+  // ── Daily marketing run (GET ?cron=marketing): announces open order windows,
+  // last call, win-back, cart reminders — each only if switched on in Admin → Marketing.
+  if (cronParam === 'marketing') {
+    const SUPABASE_URL = process.env.SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const CRON_SECRET = process.env.CRON_SECRET;
+    if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) { res.status(500).json({ error: 'Not configured' }); return; }
+    if (!(CRON_SECRET && timingEq(req.headers.authorization || '', `Bearer ${CRON_SECRET}`))) { res.status(401).json({ error: 'Unauthorized' }); return; }
+    try {
+      const out = await require('./_lib/wa-marketing').runMarketing({ ...process.env, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY });
+      res.status(200).json(out);
+    } catch (e) { res.status(200).json({ ok: false, error: String(e.message || e) }); }
+    return;
+  }
+
   // ── Daily Google Sheet sync (Vercel Cron, GET ?cron=sheet-sync) ──
   if (cronParam === 'sheet-sync') {
     const SUPABASE_URL = process.env.SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -836,6 +850,12 @@ module.exports = async (req, res) => {
         { name: 'orders_open', category: 'MARKETING', language: 'en', components: [{ type: 'BODY',
           text: 'Angadi orders are open for {{1}}! Village-fresh meat, cut on the day of delivery.\n\nOrder before {{2}}: just reply hi here.\n\nReply STOP to stop these messages.',
           example: { body_text: [['Sunday, 13 Dec', 'Saturday 9 PM']] } }] },
+        { name: 'last_call', category: 'MARKETING', language: 'en', components: [{ type: 'BODY',
+          text: 'Last call! Angadi orders for {{1}} close {{2}}. Reply hi to order now.\n\nReply STOP to stop these messages.',
+          example: { body_text: [['Sunday, 13 Dec', 'Saturday 9 PM']] } }] },
+        { name: 'we_miss_you', category: 'MARKETING', language: 'en', components: [{ type: 'BODY',
+          text: 'Hi {{1}}, we miss you at Angadi! Fresh village meat is ready for this week. Reply hi to order.\n\nReply STOP to stop these messages.',
+          example: { body_text: [['Ravi']] } }] },
       ];
       if (payload.create) {
         const results = [];
@@ -879,6 +899,50 @@ module.exports = async (req, res) => {
           body: JSON.stringify([{ key: 'wa_flows', value: { checkout_en: ids.en, checkout_te: ids.te || ids.en, created_at: new Date().toISOString() } }]) });
       }
       res.status(200).json({ out, saved: !payload.dryRun && !!ids.en, ids });
+      return;
+    }
+
+    // ── Marketing (Admin → Marketing) ──
+    if (action === 'marketing-overview') {
+      const M = require('./_lib/wa-marketing');
+      const [st, list] = await Promise.all([M.getSettings(env), M.loadAudience(env)]);
+      const seg = M.segments(list);
+      const win = await M.currentWindow(env, Date.now());
+      res.status(200).json({ ok: true, rules: st.rules, sent: st.sent,
+        counts: { all: seg.all.length, recent: seg.recent.length, lapsed: seg.lapsed.length, never: seg.never.length, web: seg.web.length },
+        window: win ? { id: win.id, day: M.fmtDay(win.delivery_date), until: M.fmtUntil(Date.parse(win.closes_at)) } : null });
+      return;
+    }
+    if (action === 'marketing-set-rule') {
+      const M = require('./_lib/wa-marketing');
+      const rule = String(payload.rule || '');
+      if (!['weekly_open', 'last_call', 'winback', 'cart_reminder'].includes(rule)) { res.status(400).json({ error: 'bad rule' }); return; }
+      const st = await M.getSettings(env);
+      st.rules[rule] = { on: !!payload.on };
+      await M.saveSettings(env, st);
+      res.status(200).json({ ok: true, rules: st.rules });
+      return;
+    }
+    if (action === 'marketing-send') {
+      const M = require('./_lib/wa-marketing');
+      const menv = { ...process.env, SUPABASE_URL: env.SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY: env.SUPABASE_SERVICE_ROLE_KEY };
+      if (!menv.META_ACCESS_TOKEN || !menv.META_PHONE_NUMBER_ID) { res.status(500).json({ error: 'WhatsApp not configured' }); return; }
+      const tpl = String(payload.template || '');
+      if (!['orders_open', 'last_call', 'we_miss_you'].includes(tpl)) { res.status(400).json({ error: 'bad template' }); return; }
+      const day = String(payload.day || '').slice(0, 40), until = String(payload.until || '').slice(0, 40);
+      if (tpl !== 'we_miss_you' && (!day || !until)) { res.status(400).json({ error: 'day and until required' }); return; }
+      const params = (x) => tpl === 'we_miss_you' ? [x.name] : [day, until];
+      if (payload.test) {
+        const to = String(process.env.ADMIN_WHATSAPP_NUMBER || '').replace(/\D/g, '');
+        const r = await M.sendTemplate(menv, to, tpl, params({ name: 'Test' }));
+        res.status(r.ok ? 200 : 502).json(r.ok ? { ok: true, sent: 1 } : { ok: false, error: r.err });
+        return;
+      }
+      const seg = M.segments(await M.loadAudience(env));
+      const list = seg[String(payload.segment || 'all')] || [];
+      if (payload.dryRun) { res.status(200).json({ ok: true, recipients: list.length }); return; }
+      const out = await M.blast(menv, list, tpl, params);
+      res.status(200).json({ ok: true, ...out });
       return;
     }
 

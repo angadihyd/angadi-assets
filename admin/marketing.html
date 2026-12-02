@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="manifest" href="manifest-admin.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Angadi Admin">
+<link rel="apple-touch-icon" href="/angadi/icon-180.png">
+<title>Marketing — Angadi Admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700&family=DM+Sans:wght@300;400;500;600&family=Bebas+Neue&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+:root{
+  --clay:#C4622D;--clay-d:#7A3318;--clay-l:#E8956A;
+  --gold:#D4A017;--cream:#F6EDD8;
+  --ink:#080503;--ink-2:#100804;--ink-3:#1A0E06;
+  --border:rgba(196,98,45,0.2);--green:#4CAF50;--red:#E57373;--sidebar:180px;
+}
+body{font-family:'DM Sans',sans-serif;background:var(--ink);color:var(--cream);min-height:100vh;overflow-x:hidden;}
+::-webkit-scrollbar{width:3px;}::-webkit-scrollbar-track{background:var(--ink-2);}::-webkit-scrollbar-thumb{background:var(--clay);border-radius:2px;}
+.guard{position:fixed;inset:0;z-index:9999;background:var(--ink);display:flex;align-items:center;justify-content:center;}
+.guard.hidden{display:none;}
+.guard-box{text-align:center;padding:2rem;}
+.guard-box p{color:rgba(246,237,216,0.4);margin-bottom:1.5rem;}
+.guard-box a{background:linear-gradient(135deg,var(--clay),var(--clay-d));color:var(--cream);text-decoration:none;padding:0.8rem 2rem;border-radius:10px;font-weight:600;}
+.admin-layout{display:flex;min-height:100vh;}
+.admin-sidebar{width:var(--sidebar);min-width:var(--sidebar);background:var(--ink-2);border-right:1px solid var(--border);position:fixed;top:0;left:0;bottom:0;display:flex;flex-direction:column;z-index:100;overflow-y:auto;}
+.sidebar-logo{padding:1.5rem 1.2rem 1.2rem;border-bottom:1px solid var(--border);}
+.sidebar-logo-text{font-family:'Bebas Neue',sans-serif;font-size:1.3rem;color:var(--cream);letter-spacing:0.08em;}
+.sidebar-logo-text span{color:var(--gold);}
+.sidebar-logo-sub{font-size:0.6rem;font-family:'Space Mono',monospace;color:rgba(246,237,216,0.25);letter-spacing:0.1em;text-transform:uppercase;margin-top:0.2rem;}
+.sidebar-nav{flex:1;padding:1rem 0;}
+.sidebar-link{display:flex;align-items:center;gap:0.7rem;padding:0.75rem 1.2rem;font-size:0.82rem;font-weight:500;color:rgba(246,237,216,0.5);text-decoration:none;transition:all 0.25s;border-left:3px solid transparent;}
+.sidebar-link:hover{color:var(--cream);background:rgba(255,255,255,0.02);}
+.sidebar-link.active{color:var(--cream);background:rgba(196,98,45,0.1);border-left-color:var(--clay);}
+.sidebar-divider{height:1px;background:var(--border);margin:0.5rem 1.2rem;}
+.sidebar-bottom{padding:1rem 1.2rem;border-top:1px solid var(--border);}
+.sidebar-user{font-size:0.75rem;color:rgba(246,237,216,0.3);margin-bottom:0.5rem;}
+.sidebar-user strong{color:rgba(246,237,216,0.55);display:block;}
+.btn-logout{width:100%;background:none;border:1px solid rgba(229,115,115,0.2);color:rgba(229,115,115,0.6);border-radius:8px;padding:0.5rem;font-size:0.75rem;cursor:pointer;font-family:'DM Sans',sans-serif;}
+.btn-logout:hover{border-color:var(--red);color:var(--red);}
+.admin-main{margin-left:var(--sidebar);flex:1;min-width:0;}
+.admin-topbar{background:rgba(8,5,3,0.95);backdrop-filter:blur(20px);border-bottom:1px solid var(--border);padding:0 2rem;height:60px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:50;gap:1rem;}
+.topbar-title{font-family:'Playfair Display',serif;font-size:1.1rem;font-weight:700;color:var(--cream);}
+.topbar-title span{font-style:italic;color:var(--gold);}
+.admin-content{padding:2rem;}
+.btn-sm{background:rgba(196,98,45,0.1);border:1px solid var(--border);color:var(--clay-l);padding:0.45rem 0.9rem;border-radius:7px;font-size:0.75rem;cursor:pointer;font-family:'DM Sans',sans-serif;white-space:nowrap;}
+.btn-sm:hover{background:rgba(196,98,45,0.2);color:var(--cream);}
+.stats-row{display:flex;gap:1rem;flex-wrap:wrap;margin-bottom:1.5rem;}
+.mini-stat{background:var(--ink-3);border:1px solid var(--border);border-radius:12px;padding:0.9rem 1.2rem;display:flex;align-items:center;gap:0.8rem;min-width:150px;}
+.mini-stat-val{font-family:'Bebas Neue',sans-serif;font-size:1.5rem;line-height:1;color:var(--gold);}
+.mini-stat-label{font-size:0.66rem;color:rgba(246,237,216,0.35);letter-spacing:0.08em;text-transform:uppercase;margin-top:0.2rem;}
+.search-input{background:rgba(255,255,255,0.04);border:1px solid var(--border);border-radius:10px;padding:0.55rem 1rem;font-size:0.82rem;color:var(--cream);font-family:'DM Sans',sans-serif;outline:none;width:260px;max-width:100%;}
+.search-input::placeholder{color:rgba(246,237,216,0.25);}
+.search-input:focus{border-color:var(--clay);}
+.table-wrap{background:var(--ink-3);border:1px solid var(--border);border-radius:14px;overflow-x:auto;}
+table{width:100%;border-collapse:collapse;min-width:720px;}
+th{text-align:left;font-family:'Space Mono',monospace;font-size:0.64rem;letter-spacing:0.1em;text-transform:uppercase;color:rgba(246,237,216,0.35);padding:0.9rem 1rem;border-bottom:1px solid var(--border);white-space:nowrap;cursor:pointer;user-select:none;}
+th:hover{color:var(--clay-l);}
+td{padding:0.85rem 1rem;border-bottom:1px solid rgba(196,98,45,0.08);font-size:0.85rem;vertical-align:middle;}
+tr:last-child td{border-bottom:none;}
+tr:hover td{background:rgba(255,255,255,0.015);}
+.c-name{font-weight:600;color:var(--cream);}
+.c-phone{font-family:'Space Mono',monospace;font-size:0.82rem;color:var(--clay-l);}
+.c-area{font-size:0.78rem;color:rgba(246,237,216,0.45);}
+.pill{background:rgba(212,160,23,0.12);border:1px solid rgba(212,160,23,0.25);color:var(--gold);border-radius:100px;padding:0.15rem 0.6rem;font-size:0.72rem;font-weight:700;font-family:'Space Mono',monospace;}
+.wa-btn{background:rgba(37,211,102,0.12);border:1px solid rgba(37,211,102,0.3);color:#25D366;border-radius:7px;padding:0.35rem 0.7rem;font-size:0.72rem;text-decoration:none;white-space:nowrap;display:inline-block;}
+.wa-btn:hover{background:rgba(37,211,102,0.22);}
+.owes-tag{display:inline-block;margin-left:0.35rem;background:rgba(229,115,115,0.14);border:1px solid rgba(229,115,115,0.45);color:var(--red);border-radius:100px;padding:0.08rem 0.5rem;font-size:0.68rem;font-weight:700;text-decoration:none;vertical-align:1px;white-space:nowrap;}
+.empty{padding:3rem 1rem;text-align:center;color:rgba(246,237,216,0.35);font-size:0.85rem;}
+.setup-note{background:rgba(212,160,23,0.1);border:1px solid rgba(212,160,23,0.35);color:var(--gold);border-radius:12px;padding:0.8rem 1rem;font-size:0.82rem;margin-bottom:1rem;}
+.setup-note code{font-family:'Space Mono',monospace;color:var(--cream);}
+.chat-content{padding:1.2rem 2rem;}
+.chat-wrap{display:grid;grid-template-columns:320px 1fr;height:calc(100vh - 60px - 2.4rem);background:var(--ink-3);border:1px solid var(--border);border-radius:14px;overflow:hidden;}
+.thread-list{border-right:1px solid var(--border);overflow-y:auto;}
+.thread-item{display:block;width:100%;text-align:left;background:none;border:none;border-bottom:1px solid rgba(196,98,45,0.08);padding:0.8rem 1rem;cursor:pointer;color:var(--cream);font-family:'DM Sans',sans-serif;}
+.thread-item:hover{background:rgba(255,255,255,0.02);}
+.thread-item.active{background:rgba(196,98,45,0.12);}
+.ti-top{display:flex;justify-content:space-between;gap:0.5rem;}
+.ti-name{font-weight:600;font-size:0.88rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.ti-time{font-size:0.7rem;color:rgba(246,237,216,0.35);flex-shrink:0;}
+.ti-last{font-size:0.76rem;color:rgba(246,237,216,0.45);margin-top:0.2rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.ti-badges{margin-top:0.35rem;display:flex;gap:0.3rem;flex-wrap:wrap;}
+.badge{font-size:0.62rem;font-weight:700;border-radius:100px;padding:0.1rem 0.5rem;}
+.badge.need{background:rgba(229,115,115,0.18);color:var(--red);border:1px solid rgba(229,115,115,0.4);}
+.badge.staff{background:rgba(212,160,23,0.14);color:var(--gold);border:1px solid rgba(212,160,23,0.35);}
+.badge.open{background:rgba(76,175,80,0.12);color:var(--green);border:1px solid rgba(76,175,80,0.3);}
+.thread{display:flex;flex-direction:column;min-width:0;min-height:0;}
+.thread .empty{margin:auto;}
+.thread-head{display:flex;align-items:center;gap:0.6rem;padding:0.7rem 1rem;border-bottom:1px solid var(--border);}
+.c-name{font-weight:600;color:var(--cream);}
+.c-area{font-size:0.74rem;color:rgba(246,237,216,0.45);}
+.back-btn{display:none;background:none;border:1px solid var(--border);color:var(--cream);border-radius:8px;width:34px;height:34px;cursor:pointer;}
+.call-btn{background:rgba(100,181,246,0.1);border:1px solid rgba(100,181,246,0.3);color:#64B5F6;border-radius:7px;padding:0.4rem 0.75rem;font-size:0.74rem;text-decoration:none;}
+.messages{flex:1;overflow-y:auto;padding:1rem;display:flex;flex-direction:column;gap:0.45rem;}
+.bubble{max-width:75%;padding:0.55rem 0.8rem;border-radius:12px;font-size:0.84rem;line-height:1.45;word-wrap:break-word;}
+.bubble a{color:#8EC8F7;}
+.bubble.in{align-self:flex-start;background:rgba(255,255,255,0.06);border-top-left-radius:3px;}
+.bubble.out{align-self:flex-end;border-top-right-radius:3px;}
+.bubble.bot{background:rgba(196,98,45,0.16);}
+.bubble.staff{background:rgba(76,175,80,0.2);}
+.bubble .who{display:block;font-size:0.62rem;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;opacity:0.6;margin-bottom:0.15rem;}
+.bubble .time{display:block;text-align:right;font-size:0.62rem;opacity:0.45;margin-top:0.2rem;}
+.day-sep{align-self:center;font-size:0.68rem;color:rgba(246,237,216,0.4);background:rgba(255,255,255,0.04);border-radius:100px;padding:0.15rem 0.7rem;margin:0.4rem 0;}
+.composer{border-top:1px solid var(--border);padding:0.7rem 1rem;}
+.window-note{font-size:0.72rem;color:rgba(246,237,216,0.45);margin-bottom:0.45rem;}
+.window-note b{color:rgba(246,237,216,0.75);}
+.composer textarea{flex:1;background:rgba(255,255,255,0.04);border:1px solid var(--border);border-radius:10px;color:var(--cream);padding:0.6rem 0.8rem;font-family:'DM Sans',sans-serif;font-size:0.85rem;resize:none;outline:none;}
+.composer textarea:focus{border-color:var(--clay);}
+.send-btn{background:linear-gradient(135deg,var(--clay),var(--clay-d));color:var(--cream);border:none;border-radius:10px;padding:0 1.2rem;font-weight:600;cursor:pointer;font-family:'DM Sans',sans-serif;}
+.send-btn:disabled,.composer textarea:disabled{opacity:0.45;cursor:not-allowed;}
+@media(max-width:900px){
+  .chat-content{padding:0.6rem;}
+  .chat-wrap{grid-template-columns:1fr;height:calc(100vh - 80px);}
+  .chat-wrap .thread{display:none;}
+  .chat-wrap.show-thread .thread{display:flex;}
+  .chat-wrap.show-thread .thread-list{display:none;}
+  .back-btn{display:inline-flex;align-items:center;justify-content:center;}
+  .bubble{max-width:88%;}
+}
+.menu-toggle{display:none;background:none;border:1px solid var(--border);color:var(--cream);width:36px;height:36px;border-radius:8px;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;font-size:1.1rem;}
+.sidebar-backdrop{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:99;}
+.sidebar-backdrop.show{display:block;}
+@media(max-width:900px){
+  .menu-toggle{display:flex;}
+  .admin-sidebar{width:230px;min-width:230px;transform:translateX(-100%);transition:transform 0.25s ease;box-shadow:24px 0 48px rgba(0,0,0,0.5);}
+  .admin-sidebar.open{transform:translateX(0);}
+  .admin-main{margin-left:0;}
+  .sidebar-link{padding:0.75rem 1.2rem;justify-content:flex-start;}
+  .admin-content{padding:1rem;}
+  .admin-topbar{padding:0 1rem;flex-wrap:wrap;height:auto;padding-top:0.7rem;padding-bottom:0.7rem;}
+}
+
+.mk{max-width:880px}
+.card{background:var(--ink-3);border:1px solid var(--border);border-radius:14px;padding:1.2rem 1.3rem;margin-bottom:1.1rem}
+.card h3{font-family:'Playfair Display',serif;font-size:1.05rem;margin-bottom:.25rem}
+.card p.sub{font-size:.78rem;color:rgba(246,237,216,.45);margin-bottom:.9rem;line-height:1.5}
+.rule{display:flex;align-items:center;gap:1rem;padding:.8rem 0;border-top:1px solid var(--border)}
+.rule:first-of-type{border-top:0}
+.rule .t{flex:1;min-width:0}.rule .t b{font-size:.88rem;display:block}.rule .t small{color:rgba(246,237,216,.45);font-size:.74rem;line-height:1.4;display:block;margin-top:.15rem}
+.sw{position:relative;width:46px;height:26px;flex:none}.sw input{opacity:0;width:100%;height:100%;position:absolute;inset:0;cursor:pointer;margin:0;z-index:2}
+.sw span{position:absolute;inset:0;background:rgba(255,255,255,.12);border-radius:20px;transition:.2s}
+.sw span:before{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;background:#fff;border-radius:50%;transition:.2s}
+.sw input:checked+span{background:var(--green)}.sw input:checked+span:before{transform:translateX(20px)}
+.row{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;margin-bottom:.7rem}
+.row label{font-size:.74rem;color:rgba(246,237,216,.5);min-width:96px}
+.inp,.sel{background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:9px;padding:.55rem .8rem;color:var(--cream);font-family:'DM Sans',sans-serif;font-size:.85rem;outline:none;min-width:0;flex:1;max-width:320px}
+.sel option{background:var(--ink-2)}
+.btn-main{background:linear-gradient(135deg,var(--clay),var(--clay-d));color:var(--cream);border:0;border-radius:9px;padding:.6rem 1.1rem;font-weight:600;font-size:.82rem;cursor:pointer;font-family:'DM Sans',sans-serif}
+.btn-main:disabled{opacity:.5}
+.msg{font-size:.78rem;margin-top:.6rem;line-height:1.5}.msg.ok{color:var(--green)}.msg.err{color:var(--red)}
+.warn{background:rgba(212,160,23,.08);border:1px solid rgba(212,160,23,.3);border-radius:10px;padding:.7rem .9rem;font-size:.76rem;line-height:1.55;margin-bottom:1.1rem;color:rgba(246,237,216,.75)}
+.tpl{display:flex;justify-content:space-between;gap:.6rem;font-size:.8rem;padding:.35rem 0}
+.pill{font-size:.66rem;padding:.12rem .5rem;border-radius:20px;font-family:'Space Mono',monospace;letter-spacing:.04em}
+.pill.APPROVED{background:rgba(76,175,80,.15);color:var(--green)}.pill.PENDING,.pill.IN_REVIEW{background:rgba(212,160,23,.15);color:var(--gold)}.pill.REJECTED{background:rgba(229,115,115,.15);color:var(--red)}
+</style>
+</head>
+<body>
+<div class="guard hidden" id="guard">
+  <div class="guard-box"><h1 style="font-family:'Playfair Display',serif;">Admin only</h1><p>Please log in first.</p><a href="dashboard.html">Go to login</a></div>
+</div>
+
+<div class="admin-layout" id="adminLayout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop" onclick="closeAdminSidebar()"></div>
+  <aside class="admin-sidebar" id="adminSidebar">
+    <div class="sidebar-logo">
+      <div class="sidebar-logo-text">ANGADI <span>↗</span></div>
+      <div class="sidebar-logo-sub">Admin Panel</div>
+    </div>
+    <nav class="sidebar-nav">
+      <a class="sidebar-link" href="dashboard.html"><span class="icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><line x1="5" y1="20" x2="5" y2="12"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="19" y1="20" x2="19" y2="9"/></svg></span> <span>Dashboard</span></a>
+      <a class="sidebar-link" href="orders.html"><span class="icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5"/><line x1="12" y1="13" x2="12" y2="21"/></svg></span> <span>Orders</span></a>
+      <a class="sidebar-link" href="customers.html"><span class="icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 20v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="3.5"/><path d="M21 20v-2a4 4 0 0 0-3-3.8"/></svg></span> <span>Customers</span></a>
+      <a class="sidebar-link" href="dues.html"><span class="icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4h10M7 9h10M10 4c4 0 4 9 0 9H7l7 7"/></svg></span> <span>Dues</span></a>
+      <a class="sidebar-link" href="chats.html"><span class="icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg></span> <span>Chats</span></a>
+      <a class="sidebar-link active" href="marketing.html"><span class="icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11v3a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg></span> <span>Marketing</span></a>
+      <a class="sidebar-link" href="products.html"><span class="icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 13.4L11 3.8H4v7l9.6 9.6a2 2 0 0 0 2.8 0l4.2-4.2a2 2 0 0 0 0-2.8z"/><circle cx="8" cy="8" r="1.4"/></svg></span> <span>Products</span></a>
+      <div class="sidebar-divider"></div>
+      <a class="sidebar-link" href="delivery.html"><span class="icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6h11v10H2z"/><path d="M13 9h4l4 4v3h-8z"/><circle cx="6.5" cy="18.5" r="1.6"/><circle cx="17.5" cy="18.5" r="1.6"/></svg></span> <span>Delivery</span></a>
+      <a class="sidebar-link" href="delivery-areas.html"><span class="icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg></span> <span>Delivery Areas</span></a>
+      <a class="sidebar-link" href="order-windows.html"><span class="icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg></span> <span>Order Windows</span></a>
+      <a class="sidebar-link" href="analytics.html"><span class="icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg></span> <span>Analytics</span></a>
+      <div class="sidebar-divider"></div>
+      <a class="sidebar-link" href="../shop.html" target="_blank"><span class="icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/><path d="M2 3h3l2.6 12.4a1.5 1.5 0 0 0 1.5 1.2h7.9a1.5 1.5 0 0 0 1.5-1.2L20.5 8H6"/></svg></span> <span>View Shop</span></a>
+    </nav>
+    <div class="sidebar-bottom">
+      <div class="sidebar-user">Logged in as<strong>Admin</strong></div>
+      <button class="btn-logout" onclick="adminLogout()"><span>Logout</span></button>
+    </div>
+  </aside>
+  <script>
+    function toggleAdminSidebar(){document.getElementById('adminSidebar').classList.toggle('open');document.getElementById('sidebarBackdrop').classList.toggle('show');}
+    function closeAdminSidebar(){document.getElementById('adminSidebar').classList.remove('open');document.getElementById('sidebarBackdrop').classList.remove('show');}
+    document.querySelectorAll('.sidebar-link').forEach(function(a){a.addEventListener('click',closeAdminSidebar);});
+  </script>
+
+  <main class="admin-main">
+    <div class="admin-topbar">
+      <button class="menu-toggle" onclick="toggleAdminSidebar()" aria-label="Menu">☰</button>
+      <div class="topbar-title">WhatsApp <span>Marketing</span></div>
+      <button class="btn-sm" onclick="load()">↻ Refresh</button>
+    </div>
+    <div class="admin-content mk">
+
+      <div class="warn" id="tplWarn">Messages sent <b>outside 24 hours</b> use Meta-approved templates and cost about ₹0.80 each (marketing). You need a card added in WhatsApp Manager first. The cart reminder is free because it only goes to people who chatted in the last 24 hours.</div>
+
+      <div class="stats-row">
+        <div class="mini-stat"><div><div class="mini-stat-val" id="nAll">–</div><div class="mini-stat-label">Reachable</div></div></div>
+        <div class="mini-stat"><div><div class="mini-stat-val" id="nRecent">–</div><div class="mini-stat-label">Ordered ≤8 wks</div></div></div>
+        <div class="mini-stat"><div><div class="mini-stat-val" id="nLapsed">–</div><div class="mini-stat-label">Lapsed 3+ wks</div></div></div>
+        <div class="mini-stat"><div><div class="mini-stat-val" id="nNever">–</div><div class="mini-stat-label">Chatted, never ordered</div></div></div>
+        <div class="mini-stat"><div><div class="mini-stat-val" id="nWeb">–</div><div class="mini-stat-label">Website opt-ins</div></div></div>
+      </div>
+
+      <div class="card">
+        <h3>Automatic messages</h3>
+        <p class="sub">Run every day at 10 AM. Switch on only after the templates below show Approved and a payment method is added.</p>
+        <div class="rule"><div class="t"><b>📣 Announce open orders</b><small>When you open an order window, everyone reachable gets “Orders open for Sunday, 6 Dec — order before Saturday 9 PM”. Once per window.</small></div><label class="sw"><input type="checkbox" id="r_weekly_open" onchange="setRule('weekly_open',this.checked)"><span></span></label></div>
+        <div class="rule"><div class="t"><b>⏰ Last call</b><small>Within 30 hours of closing, people who ordered in the last 8 weeks and haven’t ordered this time get a nudge.</small></div><label class="sw"><input type="checkbox" id="r_last_call" onchange="setRule('last_call',this.checked)"><span></span></label></div>
+        <div class="rule"><div class="t"><b>💌 Win-back</b><small>Customers who last ordered 3–17 weeks ago get “we miss you”. Max 50 a day, each person once a month.</small></div><label class="sw"><input type="checkbox" id="r_winback" onchange="setRule('winback',this.checked)"><span></span></label></div>
+        <div class="rule"><div class="t"><b>🛒 Cart reminder (free)</b><small>Someone fills a cart, then goes quiet for 3+ hours: the bot asks “Shall we finish your order?” with Continue / Clear buttons.</small></div><label class="sw"><input type="checkbox" id="r_cart_reminder" onchange="setRule('cart_reminder',this.checked)"><span></span></label></div>
+        <div class="msg" id="ruleMsg"></div>
+      </div>
+
+      <div class="card">
+        <h3>Send now</h3>
+        <p class="sub">Send a template to a group right away. Use “Test to me” first: it goes to your own admin WhatsApp number.</p>
+        <div class="row"><label>Message</label>
+          <select class="sel" id="tpl" onchange="tplChange()">
+            <option value="orders_open">Orders are open</option>
+            <option value="last_call">Last call</option>
+            <option value="we_miss_you">We miss you</option>
+          </select></div>
+        <div class="row" id="rowDay"><label>Delivery day</label><input class="inp" id="day" placeholder="Sunday, 6 Dec"></div>
+        <div class="row" id="rowUntil"><label>Order before</label><input class="inp" id="until" placeholder="Saturday 9:00 PM"></div>
+        <div class="row"><label>Send to</label>
+          <select class="sel" id="seg">
+            <option value="all">Everyone reachable</option>
+            <option value="recent">Ordered in last 8 weeks</option>
+            <option value="lapsed">Lapsed (3+ weeks)</option>
+            <option value="never">Chatted, never ordered</option>
+            <option value="web">Website opt-ins</option>
+          </select></div>
+        <div class="row" style="margin-top:.4rem"><button class="btn-sm" onclick="send('test')">Test to me</button> <button class="btn-sm" onclick="send('count')">Count recipients</button> <button class="btn-main" id="goBtn" onclick="send('go')">Send</button></div>
+        <div class="msg" id="sendMsg"></div>
+      </div>
+
+      <div class="card">
+        <h3>Message templates (Meta review)</h3>
+        <p class="sub">Templates must be Approved before they can be sent outside 24 hours.</p>
+        <div id="tplList" style="margin-bottom:.8rem">Loading…</div>
+        <button class="btn-sm" onclick="submitTpl()">Submit missing templates to Meta</button>
+        <div class="msg" id="tplMsg"></div>
+      </div>
+
+      <div class="card">
+        <h3>Where is everything?</h3>
+        <p class="sub" style="margin:0;line-height:1.7">
+          <b>Marketing</b> (this page): groups, automatic messages, send now.<br>
+          <b>Chats</b>: read and reply to customers, hand a chat back to the bot.<br>
+          <b>Order windows</b>: open/close the week; the “announce” message follows it.<br>
+          <b>WhatsApp Channel</b> (free, unlimited followers): create in the WhatsApp app → Updates → + → New channel, then post the weekly menu with photos and share the link on Instagram.
+        </p>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="admin-api.js"></script>
+<script>
+if (!AdminAPI.isAdmin()) {
+  document.getElementById('guard').classList.remove('hidden');
+  document.getElementById('adminLayout').style.display = 'none';
+}
+function adminLogout(){ AdminAPI.logout(); window.location.href='dashboard.html'; }
+const $ = (id) => document.getElementById(id);
+function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+let ov = null;
+async function load(){
+  const r = await AdminAPI.call('marketing-overview', {});
+  if (!r || r.error) { $('ruleMsg').className='msg err'; $('ruleMsg').textContent = 'Could not load: ' + ((r && r.error) || 'error'); return; }
+  ov = r;
+  $('nAll').textContent = r.counts.all; $('nRecent').textContent = r.counts.recent; $('nLapsed').textContent = r.counts.lapsed;
+  $('nNever').textContent = r.counts.never; $('nWeb').textContent = r.counts.web;
+  ['weekly_open','last_call','winback','cart_reminder'].forEach(k => { $('r_'+k).checked = !!(r.rules[k] && r.rules[k].on); });
+  if (r.window && !$('day').value) { $('day').value = r.window.day; $('until').value = r.window.until; }
+  loadTpl();
+}
+async function setRule(k, on){
+  $('ruleMsg').className='msg'; $('ruleMsg').textContent='Saving…';
+  const r = await AdminAPI.call('marketing-set-rule', { rule:k, on });
+  if (r && r.ok) { $('ruleMsg').className='msg ok'; $('ruleMsg').textContent = 'Saved.'; }
+  else { $('ruleMsg').className='msg err'; $('ruleMsg').textContent = 'Failed: ' + ((r&&r.error)||'error'); $('r_'+k).checked = !on; }
+}
+function tplChange(){ const w = $('tpl').value === 'we_miss_you'; $('rowDay').style.display = w ? 'none' : ''; $('rowUntil').style.display = w ? 'none' : ''; }
+async function send(mode){
+  const p = { template: $('tpl').value, day: $('day').value.trim(), until: $('until').value.trim(), segment: $('seg').value };
+  const m = $('sendMsg'); m.className='msg'; m.textContent='Working…';
+  if (mode === 'test') p.test = true;
+  if (mode === 'count') p.dryRun = true;
+  if (mode === 'go') {
+    const c = await AdminAPI.call('marketing-send', { ...p, dryRun: true });
+    if (!c || !c.ok) { m.className='msg err'; m.textContent = (c&&c.error)||'Failed'; return; }
+    if (!confirm('Send to ' + c.recipients + ' people? This cannot be undone.')) { m.textContent=''; return; }
+  }
+  const r = await AdminAPI.call('marketing-send', p);
+  if (r && r.ok) {
+    m.className='msg ok';
+    m.textContent = mode==='count' ? (r.recipients + ' people would receive this.') : ('Sent ' + r.sent + (r.failed ? ', failed ' + r.failed + (r.firstError ? ' — ' + r.firstError : '') : '') + '.');
+  } else { m.className='msg err'; m.textContent = 'Failed: ' + ((r&&(r.error))||'error'); }
+}
+const WANT = ['orders_open','last_call','we_miss_you','order_update','new_order_alert'];
+async function loadTpl(){
+  const r = await AdminAPI.call('wa-templates', {});
+  const list = (r && r.data) || [];
+  const by = {}; list.forEach(t => { by[t.name] = t; });
+  $('tplList').innerHTML = WANT.map(n => '<div class="tpl"><span>'+n+'</span>' + (by[n] ? '<span class="pill '+esc(by[n].status)+'">'+esc(by[n].status)+'</span>' : '<span class="pill">not submitted</span>') + '</div>').join('');
+  window._missing = WANT.filter(n => !by[n]);
+}
+async function submitTpl(){
+  $('tplMsg').className='msg'; $('tplMsg').textContent='Submitting…';
+  const r = await AdminAPI.call('wa-templates', { create: true });
+  const res = (r && r.results) || [];
+  const ok = res.filter(x => x.status === 200).length;
+  $('tplMsg').className='msg ok'; $('tplMsg').textContent = ok + ' accepted, ' + (res.length-ok) + ' skipped (already exist).';
+  loadTpl();
+}
+tplChange(); load();
+</script>
+</body>
+</html>
