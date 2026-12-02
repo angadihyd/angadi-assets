@@ -108,6 +108,9 @@ const S = {
     card_body: '*{name}*\n{price}/{unit}{desc}\n\nHow much would you like?',
     b_more_sizes: '📏 Other sizes',
     form_area_bad: 'Sorry, please choose your delivery area again.',
+    menu_nav: '👆 Tap a size under any item to add it to your cart.',
+    b_all_items: '📋 All items',
+    b_more_btn: '➡️ More items',
     stopped: "✅ You won't get offer messages from Angadi any more. You can still order anytime by typing *hi*.",
   },
   te: {
@@ -212,6 +215,9 @@ const S = {
     card_body: '*{name}*\n{price}/{unit}{desc}\n\nఎంత కావాలి?',
     b_more_sizes: '📏 వేరే సైజులు',
     form_area_bad: 'క్షమించండి, మీ డెలివరీ ఏరియా మళ్ళీ ఎంచుకోండి.',
+    menu_nav: '👆 ఏ ఐటమ్ కింద అయినా సైజ్ నొక్కితే కార్ట్‌లో చేరుతుంది.',
+    b_all_items: '📋 అన్ని ఐటమ్స్',
+    b_more_btn: '➡️ మరిన్ని',
     stopped: '✅ ఇకపై అంగడి ఆఫర్ మెసేజ్‌లు రావు. ఎప్పుడైనా *hi* అని టైప్ చేసి ఆర్డర్ చేయవచ్చు.',
   },
 };
