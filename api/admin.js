@@ -938,7 +938,7 @@ module.exports = async (req, res) => {
         res.status(r.ok ? 200 : 502).json(r.ok ? { ok: true, sent: 1 } : { ok: false, error: r.err });
         return;
       }
-      const seg = M.segments(await M.loadAudience(env));
+      const seg = M.segments(await M.loadAudience(env, { includeStopped: !!payload.includeStopped }));
       const list = seg[String(payload.segment || 'all')] || [];
       if (payload.dryRun) { res.status(200).json({ ok: true, recipients: list.length }); return; }
       const out = await M.blast(menv, list, tpl, params);

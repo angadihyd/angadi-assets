@@ -244,6 +244,7 @@ tr:hover td{background:rgba(255,255,255,0.015);}
             <option value="never">Chatted, never ordered</option>
             <option value="web">Website opt-ins</option>
           </select></div>
+        <div class="row"><label></label><label style="min-width:0;display:flex;gap:.5rem;align-items:center;color:rgba(246,237,216,.7);cursor:pointer"><input type="checkbox" id="inclStop"> Also include people who replied STOP</label></div>
         <div class="row" style="margin-top:.4rem"><button class="btn-sm" onclick="send('test')">Test to me</button> <button class="btn-sm" onclick="send('count')">Count recipients</button> <button class="btn-main" id="goBtn" onclick="send('go')">Send</button></div>
         <div class="msg" id="sendMsg"></div>
       </div>
@@ -297,7 +298,7 @@ async function setRule(k, on){
 }
 function tplChange(){ const w = $('tpl').value === 'we_miss_you'; $('rowDay').style.display = w ? 'none' : ''; $('rowUntil').style.display = w ? 'none' : ''; }
 async function send(mode){
-  const p = { template: $('tpl').value, day: $('day').value.trim(), until: $('until').value.trim(), segment: $('seg').value };
+  const p = { template: $('tpl').value, day: $('day').value.trim(), until: $('until').value.trim(), segment: $('seg').value, includeStopped: $('inclStop').checked };
   const m = $('sendMsg'); m.className='msg'; m.textContent='Working…';
   if (mode === 'test') p.test = true;
   if (mode === 'count') p.dryRun = true;

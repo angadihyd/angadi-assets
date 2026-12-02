@@ -55,7 +55,7 @@ const last10 = (p) => String(p || '').replace(/\D/g, '').slice(-10);
 
 // Everyone we may message, with order history, as a list of
 // { wa, name, orders, lastOrder(ms|null), src:'chat'|'web' }.
-async function loadAudience(env) {
+async function loadAudience(env, opts = {}) {
   const [custs, orders] = await Promise.all([
     getJSON(env, 'wa_customers?select=wa_id,name,opted_out,last_inbound_at&limit=5000'),
     getJSON(env, 'orders?select=customer,placed_at,status,cod_collection&status=not.in.(cancelled,pending,amount_mismatch)&order=placed_at.desc&limit=5000'),
@@ -82,7 +82,7 @@ async function loadAudience(env) {
     x.name = x.name || String(cu.name || '').split(' ')[0];
     if (o.cod_collection === 'unpaid') x.owes = true;
   }
-  return [...people.values()].filter((x) => (x.chat || x.web) && !x.out && !x.owes);
+  return [...people.values()].filter((x) => (x.chat || x.web) && (opts.includeStopped || !x.out) && !x.owes);
 }
 
 function segments(list, now = Date.now()) {
