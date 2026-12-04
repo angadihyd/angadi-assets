@@ -857,9 +857,25 @@ module.exports = async (req, res) => {
           text: 'Hi {{1}}, we miss you at Angadi! Fresh village meat is ready for this week. Reply hi to order.\n\nReply STOP to stop these messages.',
           example: { body_text: [['Ravi']] } }] },
       ];
+      // Photo versions of the marketing templates ("<name>_photo", image on
+      // top). Meta needs a sample image, uploaded via the app's upload API.
       if (payload.create) {
+        try {
+          const APP_ID = process.env.META_APP_ID || '913693874770244';
+          const img = Buffer.from(await (await fetch('https://www.angadi.farm/product/wa/welcome.jpg')).arrayBuffer());
+          const sr = await fetch(`https://graph.facebook.com/v25.0/${APP_ID}/uploads?file_name=welcome.jpg&file_length=${img.length}&file_type=image/jpeg`, { method: 'POST', headers: { Authorization: `Bearer ${META_ACCESS_TOKEN}` } });
+          const sess = await sr.json();
+          if (!sess.id) throw new Error('upload session: ' + JSON.stringify(sess).slice(0, 200));
+          const ur = await fetch(`https://graph.facebook.com/v25.0/${sess.id}`, { method: 'POST', headers: { Authorization: `OAuth ${META_ACCESS_TOKEN}`, file_offset: '0' }, body: img });
+          const up = await ur.json();
+          if (!up.h) throw new Error('upload: ' + JSON.stringify(up).slice(0, 200));
+          for (const base of TEMPLATES.filter((x) => x.category === 'MARKETING')) {
+            TEMPLATES.push({ ...base, name: base.name + '_photo', components: [{ type: 'HEADER', format: 'IMAGE', example: { header_handle: [up.h] } }, ...base.components] });
+          }
+        } catch (e) { TEMPLATES.push({ name: '(photo templates)', _error: String(e.message || e) }); }
         const results = [];
         for (const tpl of TEMPLATES) {
+          if (tpl._error) { results.push({ name: tpl.name, status: 500, body: { error: tpl._error } }); continue; }
           const r = await fetch(G, { method: 'POST', headers: H, body: JSON.stringify(tpl) });
           results.push({ name: tpl.name, status: r.status, body: await r.json() });
         }
@@ -908,7 +924,7 @@ module.exports = async (req, res) => {
       const [st, list] = await Promise.all([M.getSettings(env), M.loadAudience(env)]);
       const seg = M.segments(list);
       const win = await M.currentWindow(env, Date.now());
-      res.status(200).json({ ok: true, rules: st.rules, sent: st.sent,
+      res.status(200).json({ ok: true, rules: st.rules, sent: st.sent, photo: st.photo,
         counts: { all: seg.all.length, recent: seg.recent.length, lapsed: seg.lapsed.length, never: seg.never.length, web: seg.web.length },
         window: win ? { id: win.id, day: M.fmtDay(win.delivery_date), until: M.fmtUntil(Date.parse(win.closes_at)) } : null });
       return;
@@ -923,6 +939,16 @@ module.exports = async (req, res) => {
       res.status(200).json({ ok: true, rules: st.rules });
       return;
     }
+    if (action === 'marketing-set-photo') {
+      const M = require('./_lib/wa-marketing');
+      const photo = String(payload.photo || '');
+      if (photo && !/^https:\/\/[^\s]+$/.test(photo)) { res.status(400).json({ error: 'bad photo link' }); return; }
+      const st = await M.getSettings(env);
+      st.photo = photo;
+      await M.saveSettings(env, st);
+      res.status(200).json({ ok: true, photo });
+      return;
+    }
     if (action === 'marketing-send') {
       const M = require('./_lib/wa-marketing');
       const menv = { ...process.env, SUPABASE_URL: env.SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY: env.SUPABASE_SERVICE_ROLE_KEY };
@@ -932,16 +958,17 @@ module.exports = async (req, res) => {
       const day = String(payload.day || '').slice(0, 40), until = String(payload.until || '').slice(0, 40);
       if (tpl !== 'we_miss_you' && (!day || !until)) { res.status(400).json({ error: 'day and until required' }); return; }
       const params = (x) => tpl === 'we_miss_you' ? [x.name] : [day, until];
+      const image = /^https:\/\/[^\s]+$/.test(String(payload.image || '')) ? String(payload.image) : '';
       if (payload.test) {
         const to = String(process.env.ADMIN_WHATSAPP_NUMBER || '').replace(/\D/g, '');
-        const r = await M.sendTemplate(menv, to, tpl, params({ name: 'Test' }));
+        const r = await M.sendTemplate(menv, to, tpl, params({ name: 'Test' }), image);
         res.status(r.ok ? 200 : 502).json(r.ok ? { ok: true, sent: 1 } : { ok: false, error: r.err });
         return;
       }
       const seg = M.segments(await M.loadAudience(env, { includeStopped: !!payload.includeStopped }));
       const list = seg[String(payload.segment || 'all')] || [];
       if (payload.dryRun) { res.status(200).json({ ok: true, recipients: list.length }); return; }
-      const out = await M.blast(menv, list, tpl, params);
+      const out = await M.blast(menv, list, tpl, params, 400, image);
       res.status(200).json({ ok: true, ...out });
       return;
     }

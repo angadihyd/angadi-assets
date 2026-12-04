@@ -42,7 +42,7 @@ const DEFAULTS = {
 async function getSettings(env) {
   const rows = await getJSON(env, 'site_settings?key=eq.wa_marketing&select=value&limit=1');
   const v = (rows[0] && rows[0].value) || {};
-  return { rules: { ...DEFAULTS.rules, ...(v.rules || {}) }, sent: v.sent || {}, winback_sent: v.winback_sent || {} };
+  return { rules: { ...DEFAULTS.rules, ...(v.rules || {}) }, sent: v.sent || {}, winback_sent: v.winback_sent || {}, photo: v.photo || '' };
 }
 async function saveSettings(env, value) {
   await rest(env, 'site_settings?on_conflict=key', {
@@ -106,12 +106,15 @@ function fmtUntil(ms) {
   return `${day} ${tm}`;
 }
 
-async function sendTemplate(env, to, name, params) {
+// With a photo, the "<name>_photo" template (image header) is used.
+async function sendTemplate(env, to, name, params, image) {
+  const components = [{ type: 'body', parameters: params.map((t) => ({ type: 'text', text: String(t || '').slice(0, 60) || 'there' })) }];
+  if (image) { name += '_photo'; components.unshift({ type: 'header', parameters: [{ type: 'image', image: { link: image } }] }); }
   const r = await fetch(`${GRAPH}/${env.META_PHONE_NUMBER_ID}/messages`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${env.META_ACCESS_TOKEN}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ messaging_product: 'whatsapp', to, type: 'template',
-      template: { name, language: { code: 'en' }, components: [{ type: 'body', parameters: params.map((t) => ({ type: 'text', text: String(t || '').slice(0, 60) || 'there' })) }] } }),
+      template: { name, language: { code: 'en' }, components } }),
   });
   if (r.ok) return { ok: true };
   return { ok: false, err: (await r.text()).slice(0, 300) };
@@ -119,10 +122,10 @@ async function sendTemplate(env, to, name, params) {
 
 // Sends one template to a list; stops early if Meta rejects the first few
 // (template not approved / no payment method) so we don't spam errors.
-async function blast(env, list, name, paramsFor, cap = 400) {
+async function blast(env, list, name, paramsFor, cap = 400, image = '') {
   let sent = 0, failed = 0, firstError = null;
   for (const x of list.slice(0, cap)) {
-    const r = await sendTemplate(env, x.wa, name, paramsFor(x));
+    const r = await sendTemplate(env, x.wa, name, paramsFor(x), image);
     if (r.ok) sent++; else { failed++; firstError = firstError || r.err; if (failed >= 3 && !sent) break; }
   }
   return { sent, failed, firstError };
@@ -175,7 +178,7 @@ async function runMarketing(env, now = Date.now(), force = {}) {
   if (win && (st.rules.weekly_open.on || force.weekly_open) && !st.sent['open:' + win.id]) {
     st.sent['open:' + win.id] = new Date(now).toISOString();
     await saveSettings(env, st);
-    out.weekly_open = await blast(env, seg.all, 'orders_open', () => [fmtDay(win.delivery_date), fmtUntil(Date.parse(win.closes_at))]);
+    out.weekly_open = await blast(env, seg.all, 'orders_open', () => [fmtDay(win.delivery_date), fmtUntil(Date.parse(win.closes_at))], 400, st.photo);
   }
   if (win && (st.rules.last_call.on || force.last_call) && !st.sent['last:' + win.id] && Date.parse(win.closes_at) - now <= 30 * 3600000) {
     st.sent['last:' + win.id] = new Date(now).toISOString();
@@ -183,7 +186,7 @@ async function runMarketing(env, now = Date.now(), force = {}) {
     // skip people who already ordered since the window opened
     const since = Date.parse(win.opens_at);
     const todo = seg.recent.filter((x) => !(x.lastOrder && x.lastOrder >= since));
-    out.last_call = await blast(env, todo, 'last_call', () => [fmtDay(win.delivery_date), fmtUntil(Date.parse(win.closes_at))]);
+    out.last_call = await blast(env, todo, 'last_call', () => [fmtDay(win.delivery_date), fmtUntil(Date.parse(win.closes_at))], 400, st.photo);
   }
   if (st.rules.winback.on || force.winback) {
     const cutoff = now - 30 * DAY;
@@ -191,7 +194,7 @@ async function runMarketing(env, now = Date.now(), force = {}) {
     const todo = seg.lapsed.filter((x) => !st.winback_sent[x.wa]).slice(0, 50);
     todo.forEach((x) => { st.winback_sent[x.wa] = new Date(now).toISOString(); });
     await saveSettings(env, st);
-    out.winback = await blast(env, todo, 'we_miss_you', (x) => [x.name]);
+    out.winback = await blast(env, todo, 'we_miss_you', (x) => [x.name], 400, st.photo);
   }
   if (st.rules.cart_reminder.on || force.cart_reminder) out.cart_reminder = await cartReminders(env, now);
   return out;

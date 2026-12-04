@@ -153,6 +153,11 @@ tr:hover td{background:rgba(255,255,255,0.015);}
 .btn-main:disabled{opacity:.5}
 .msg{font-size:.78rem;margin-top:.6rem;line-height:1.5}.msg.ok{color:var(--green)}.msg.err{color:var(--red)}
 .warn{background:rgba(212,160,23,.08);border:1px solid rgba(212,160,23,.3);border-radius:10px;padding:.7rem .9rem;font-size:.76rem;line-height:1.55;margin-bottom:1.1rem;color:rgba(246,237,216,.75)}
+.ph-grid{display:flex;gap:.5rem;flex-wrap:wrap;flex:1}
+.ph{width:64px;height:64px;border-radius:9px;border:2px solid transparent;background:rgba(255,255,255,.05) center/cover no-repeat;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:.66rem;color:rgba(246,237,216,.6);text-align:center;line-height:1.2;padding:2px}
+.ph.on{border-color:var(--gold);box-shadow:0 0 0 2px rgba(212,160,23,.25)}
+.preview{display:none;margin:.2rem 0 .8rem 0;max-width:300px;border-radius:12px;overflow:hidden;border:1px solid var(--border)}
+.preview img{display:block;width:100%;max-height:220px;object-fit:cover}
 .tpl{display:flex;justify-content:space-between;gap:.6rem;font-size:.8rem;padding:.35rem 0}
 .pill{font-size:.66rem;padding:.12rem .5rem;border-radius:20px;font-family:'Space Mono',monospace;letter-spacing:.04em}
 .pill.APPROVED{background:rgba(76,175,80,.15);color:var(--green)}.pill.PENDING,.pill.IN_REVIEW{background:rgba(212,160,23,.15);color:var(--gold)}.pill.REJECTED{background:rgba(229,115,115,.15);color:var(--red)}
@@ -227,7 +232,7 @@ tr:hover td{background:rgba(255,255,255,0.015);}
 
       <div class="card">
         <h3>Send now</h3>
-        <p class="sub">Send a template to a group right away. Use “Test to me” first: it goes to your own admin WhatsApp number.</p>
+        <p class="sub">Send a template to a group right away. Pick a photo (or upload your own) to show it on top of the message. Use “Test to me” first: it goes to your own admin WhatsApp number.</p>
         <div class="row"><label>Message</label>
           <select class="sel" id="tpl" onchange="tplChange()">
             <option value="orders_open">Orders are open</option>
@@ -236,6 +241,12 @@ tr:hover td{background:rgba(255,255,255,0.015);}
           </select></div>
         <div class="row" id="rowDay"><label>Delivery day</label><input class="inp" id="day" placeholder="Sunday, 6 Dec"></div>
         <div class="row" id="rowUntil"><label>Order before</label><input class="inp" id="until" placeholder="Saturday 9:00 PM"></div>
+        <div class="row" style="align-items:flex-start"><label>Photo</label>
+          <div class="ph-grid" id="phGrid"></div>
+          <input type="file" id="phFile" accept="image/*" hidden onchange="uploadPhoto(this.files[0])">
+        </div>
+        <div class="preview" id="phPreview"><img id="phImg" alt=""></div>
+        <div class="row" id="phAutoRow" style="display:none"><label></label><button class="btn-sm" onclick="useForAuto()">Use this photo for automatic messages too</button> <span id="phAutoNote" style="font-size:.72rem;color:rgba(246,237,216,.45)"></span></div>
         <div class="row"><label>Send to</label>
           <select class="sel" id="seg">
             <option value="all">Everyone reachable</option>
@@ -287,6 +298,7 @@ async function load(){
   $('nAll').textContent = r.counts.all; $('nRecent').textContent = r.counts.recent; $('nLapsed').textContent = r.counts.lapsed;
   $('nNever').textContent = r.counts.never; $('nWeb').textContent = r.counts.web;
   ['weekly_open','last_call','winback','cart_reminder'].forEach(k => { $('r_'+k).checked = !!(r.rules[k] && r.rules[k].on); });
+  autoPhoto = r.photo || ''; $('phAutoNote').textContent = autoPhoto ? 'Automatic messages use a photo.' : 'Automatic messages: no photo.';
   if (r.window && !$('day').value) { $('day').value = r.window.day; $('until').value = r.window.until; }
   loadTpl();
 }
@@ -298,7 +310,7 @@ async function setRule(k, on){
 }
 function tplChange(){ const w = $('tpl').value === 'we_miss_you'; $('rowDay').style.display = w ? 'none' : ''; $('rowUntil').style.display = w ? 'none' : ''; }
 async function send(mode){
-  const p = { template: $('tpl').value, day: $('day').value.trim(), until: $('until').value.trim(), segment: $('seg').value, includeStopped: $('inclStop').checked };
+  const p = { template: $('tpl').value, day: $('day').value.trim(), until: $('until').value.trim(), segment: $('seg').value, includeStopped: $('inclStop').checked, image: photo };
   const m = $('sendMsg'); m.className='msg'; m.textContent='Working…';
   if (mode === 'test') p.test = true;
   if (mode === 'count') p.dryRun = true;
@@ -313,7 +325,7 @@ async function send(mode){
     m.textContent = mode==='count' ? (r.recipients + ' people would receive this.') : ('Sent ' + r.sent + (r.failed ? ', failed ' + r.failed + (r.firstError ? ' — ' + r.firstError : '') : '') + '.');
   } else { m.className='msg err'; m.textContent = 'Failed: ' + ((r&&(r.error))||'error'); }
 }
-const WANT = ['orders_open','last_call','we_miss_you','order_update','new_order_alert'];
+const WANT = ['orders_open','orders_open_photo','last_call','last_call_photo','we_miss_you','we_miss_you_photo','order_update','new_order_alert'];
 async function loadTpl(){
   const r = await AdminAPI.call('wa-templates', {});
   const list = (r && r.data) || [];
@@ -329,7 +341,46 @@ async function submitTpl(){
   $('tplMsg').className='msg ok'; $('tplMsg').textContent = ok + ' accepted, ' + (res.length-ok) + ' skipped (already exist).';
   loadTpl();
 }
-tplChange(); load();
+const SITE = 'https://www.angadi.farm/product/wa/';
+const PHOTOS = [['', 'No photo'], [SITE+'welcome.jpg','Farm'], [SITE+'goat-meat.jpg','Mutton'], [SITE+'country-chicken.jpg','Chicken'], [SITE+'country-eggs.jpg','Eggs'], [SITE+'bilona-ghee.jpg','Ghee'], [SITE+'goat-liver.jpg','Liver'], [SITE+'goat-legs.jpg','Paya']];
+let photo = '', autoPhoto = '', uploaded = [];
+function drawPhotos(){
+  const all = PHOTOS.concat(uploaded.map(u => [u, 'Yours']));
+  $('phGrid').innerHTML = all.map(([u,l]) => '<button type="button" class="ph'+(u===photo?' on':'')+'" title="'+l+'" style="'+(u?'background-image:url('+u+')':'')+'" onclick="pickPhoto(\''+u+'\')">'+(u?'':l)+'</button>').join('')
+    + '<button type="button" class="ph" onclick="$(\'phFile\').click()">📷<br>Upload</button>';
+  $('phPreview').style.display = photo ? 'block' : 'none'; if (photo) $('phImg').src = photo;
+  $('phAutoRow').style.display = '';
+}
+function pickPhoto(u){ photo = u; drawPhotos(); }
+function compressImage(file, maxDim, quality){
+  return new Promise((resolve, reject) => {
+    const img = new Image(); const url = URL.createObjectURL(file);
+    img.onload = () => { URL.revokeObjectURL(url); let w = img.width, h = img.height;
+      if (w > maxDim || h > maxDim) { const k = maxDim / Math.max(w, h); w = Math.round(w*k); h = Math.round(h*k); }
+      const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d');
+      x.fillStyle = '#fff'; x.fillRect(0,0,w,h); x.drawImage(img,0,0,w,h);
+      c.toBlob(b => b ? resolve(b) : reject(new Error('Compression failed')), 'image/jpeg', quality); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not read image')); };
+    img.src = url; });
+}
+async function uploadPhoto(file){
+  if (!file) return; const m = $('sendMsg'); m.className='msg'; m.textContent='Uploading photo…';
+  try {
+    const blob = await compressImage(file, 1200, 0.82);
+    const base64 = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1]); fr.onerror = no; fr.readAsDataURL(blob); });
+    const r = await AdminAPI.call('storage-upload', { name: 'wa-promo-' + Date.now() + '.jpg', type: 'image/jpeg', base64 });
+    if (r.error || !r.publicUrl) throw new Error(r.error || 'No link returned');
+    uploaded.unshift(r.publicUrl); photo = r.publicUrl; drawPhotos();
+    m.className='msg ok'; m.textContent='Photo ready.';
+  } catch (e) { m.className='msg err'; m.textContent='Upload failed: ' + (e.message || e); }
+  $('phFile').value = '';
+}
+async function useForAuto(){
+  const r = await AdminAPI.call('marketing-set-photo', { photo });
+  if (r && r.ok) { autoPhoto = photo; $('phAutoNote').textContent = photo ? 'Saved: automatic messages use this photo.' : 'Saved: automatic messages have no photo.'; }
+  else $('phAutoNote').textContent = 'Failed: ' + ((r && r.error) || 'error');
+}
+drawPhotos(); tplChange(); load();
 </script>
 </body>
 </html>
