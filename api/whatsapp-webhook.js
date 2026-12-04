@@ -345,6 +345,12 @@ const TAGS = {
     'goat-liver': 'Fresh liver from free-range local goats',
     'goat-head': 'From our free-range village goats',
     'country-chicken': 'Free-range natu kodi from village farms',
+    'boneless-mutton': 'Free-range local goat, cleaned boneless',
+    'mutton-kheemahand---cut': 'Hand-cut keema from free-range local goat',
+    'boti-set': 'Fresh boti from our village goats',
+    'bain': 'From our free-range village goats',
+    'garden-goat-pellets': 'Natural goat manure for your plants',
+    'garden-goat-rumen-manure': 'Natural rumen manure for your garden',
     'country-eggs': 'Free-range natu kodi eggs',
     'bilona-ghee-1kg': 'Bilona ghee from our village farms',
     'bilona-ghee-500g': 'Bilona ghee from our village farms',
@@ -356,11 +362,21 @@ const TAGS = {
     'goat-liver': 'లోకల్ మేక తాజా లివర్',
     'goat-head': 'మా గ్రామ మేకల నుండి',
     'country-chicken': 'గ్రామాల నుండి నాటు కోడి',
+    'boneless-mutton': 'లోకల్ మేక, బోన్‌లెస్',
+    'mutton-kheemahand---cut': 'చేతితో కొట్టిన లోకల్ మేక కీమా',
+    'boti-set': 'మా గ్రామ మేకల తాజా బోటి',
+    'bain': 'మా గ్రామ మేకల నుండి',
+    'garden-goat-pellets': 'మొక్కలకు సహజ మేక ఎరువు',
+    'garden-goat-rumen-manure': 'తోటకు సహజ ఎరువు',
     'country-eggs': 'నాటు కోడి గుడ్లు',
     'bilona-ghee-1kg': 'మా గ్రామాల బిలోనా నెయ్యి',
     'bilona-ghee-500g': 'మా గ్రామాల బిలోనా నెయ్యి',
     'bilona-ghee-250g': 'మా గ్రామాల బిలోనా నెయ్యి',
   },
+};
+const SHORT = {
+  en: { 'boneless-mutton': '🥩 Boneless', 'mutton-kheemahand---cut': '🍖 Keema', 'garden-goat-pellets': '🌱 Goat pellets', 'garden-goat-rumen-manure': '🌿 Rumen manure' },
+  te: { 'boneless-mutton': '🥩 బోన్‌లెస్', 'mutton-kheemahand---cut': '🍖 కీమా', 'garden-goat-pellets': '🌱 మేక ఎరువు', 'garden-goat-rumen-manure': '🌿 రూమెన్ ఎరువు' },
 };
 function tagOf(lang, p) { return (TAGS[lang] && TAGS[lang][p.slug]) || TAGS.en[p.slug] || p.short_desc || ''; }
 
@@ -459,6 +475,38 @@ async function sendOwnerTemplate(env, name, params) {
 
 // ── Menu, areas, location ────────────────────────────────────
 
+// WhatsApp lists hold at most 10 rows, so sizes/variants of the same
+// thing share one row; tapping it shows the variants as buttons.
+const GROUPS = [
+  { id: 'boneless', slugs: ['boneless-mutton', 'mutton-kheemahand---cut'], en: 'Boneless & Keema', te: 'బోన్‌లెస్ & కీమా', add: false },
+  { id: 'ghee', slugs: ['bilona-ghee-1kg', 'bilona-ghee-500g', 'bilona-ghee-250g'], en: 'Bilona Ghee', te: 'బిలోనా నెయ్యి', add: true },
+  { id: 'garden', slugs: ['garden-goat-pellets', 'garden-goat-rumen-manure'], en: 'Garden manure', te: 'తోట ఎరువు', add: false },
+];
+function menuEntries(products) {
+  const used = new Set(), entries = [];
+  for (const p of products) {
+    if (used.has(p.slug)) continue;
+    const g = GROUPS.find((x) => x.slugs.includes(p.slug));
+    const members = g ? products.filter((x) => g.slugs.includes(x.slug)) : [];
+    if (g && members.length > 1) { members.forEach((m) => used.add(m.slug)); entries.push({ group: g, members }); }
+    else { used.add(p.slug); entries.push({ product: p }); }
+  }
+  // Boneless & Keema right under mutton; garden items at the end.
+  const rank = (e, i) => (e.group && e.group.id === 'boneless') ? 0.5 : (e.group && e.group.id === 'garden') ? 999 : i;
+  return entries.map((e, i) => [rank(e, i), e]).sort((x, y) => x[0] - y[0]).map((x) => x[1]);
+}
+function entryRow(lang, e) {
+  if (e.product) {
+    const p = e.product;
+    return { id: `prod:${p.slug}`, title: shortTitle(pName(lang, p)),
+      description: [...`${rupees(p.price)}/${p.unit}${tagOf(lang, p) ? ' · ' + tagOf(lang, p) : ''}`].slice(0, 72).join('') };
+  }
+  const min = Math.min(...e.members.map((m) => Number(m.price)));
+  const tag = tagOf(lang, e.members[0]);
+  return { id: `grp:${e.group.id}`, title: shortTitle(e.group[lang] || e.group.en),
+    description: [...`${lang === 'te' ? 'నుండి' : 'from'} ${rupees(min)}${tag ? ' · ' + tag : ''}`].slice(0, 72).join('') };
+}
+
 async function showProductList(env, to, ctx, page = 0) {
   const lang = ctx.lang || 'en';
   const products = (await getProducts(env)).filter((p) => p.in_stock !== false);
@@ -466,21 +514,37 @@ async function showProductList(env, to, ctx, page = 0) {
     await sendText(env, to, t(lang, 'nothing'));
     return;
   }
-  const pageSize = 9; // leaves room for a "more items" row (10-row cap)
+  const entries = menuEntries(products);
+  // Everything on one screen when it fits (10 rows); otherwise page.
+  const pageSize = entries.length <= 10 ? 10 : 9;
   const start = page * pageSize;
-  const slice = products.slice(start, start + pageSize);
-  const rows = slice.map((p) => ({
-    id: `prod:${p.slug}`,
-    title: shortTitle(pName(lang, p)),
-    description: [...`${rupees(p.price)}/${p.unit}${tagOf(lang, p) ? ' · ' + tagOf(lang, p) : ''}`].slice(0, 72).join(''),
-  }));
-  if (start + pageSize < products.length) rows.push({ id: `prod_more:${page + 1}`, title: t(lang, 'more_items') });
+  const rows = entries.slice(start, start + pageSize).map((e) => entryRow(lang, e));
+  if (start + pageSize < entries.length) rows.push({ id: `prod_more:${page + 1}`, title: t(lang, 'more_items') });
   const cart = ctx.cart || [];
   const body = cart.length
     ? t(lang, 'menu_cart', { n: cart.length, total: rupees(cartSubtotal(cart)) })
     : t(lang, 'menu_empty');
   await sendList(env, to, body, t(lang, 'view_menu'), rows);
   await saveState(env, to, 'awaiting_menu_choice', { ...ctx, productPage: page });
+}
+
+// A grouped row was tapped: show its variants as buttons (photo on top).
+async function showGroup(env, to, ctx, gid) {
+  const lang = ctx.lang || 'en';
+  const g = GROUPS.find((x) => x.id === gid);
+  const members = g ? (await getProducts(env)).filter((p) => g.slugs.includes(p.slug) && p.in_stock !== false) : [];
+  if (!members.length) return showProductList(env, to, ctx, 0);
+  if (members.length === 1) return showProduct(env, to, ctx, members[0]);
+  const tag = tagOf(lang, members[0]);
+  const body = `*${g[lang] || g.en}*${tag ? `\n🌿 ${tag}` : ''}\n\n` + members.map((m) => `• ${pName(lang, m)}: ${rupees(m.price)}/${m.unit}`).join('\n');
+  const buttons = members.slice(0, 3).map((m) => ({
+    id: g.add ? `p:${m.slug}:1` : `show:${m.slug}`,
+    title: g.add ? `${m.unit} · ${rupees(m.price)}` : `${(SHORT[lang] && SHORT[lang][m.slug]) || SHORT.en[m.slug] || pName(lang, m)} · ${rupees(m.price)}`,
+  }));
+  const interactive = { type: 'button', body: { text: body }, action: { buttons: buttons.map((b) => ({ type: 'reply', reply: { id: b.id, title: [...b.title].slice(0, 20).join('') } })) } };
+  const photo = members.map((m) => PHOTOS[m.slug]).find(Boolean);
+  if (photo) interactive.header = { type: 'image', image: { link: `${SITE}/product/wa/${photo}.jpg` } };
+  await sendMessage(env, to, { type: 'interactive', interactive });
 }
 
 // Product card like the big apps: photo on top, price, and the two most
@@ -1174,6 +1238,8 @@ async function routeMessage(env, from, userInput, state) {
     const page = parseInt(userInput.value.split(':')[1], 10) || 0;
     return showProductList(env, from, ctx, page);
   }
+
+  if (userInput.kind === 'list' && userInput.value.startsWith('grp:')) return showGroup(env, from, ctx, userInput.value.slice(4));
 
   if (userInput.kind === 'list' && userInput.value.startsWith('prod:')) {
     const slug = userInput.value.slice(5);
