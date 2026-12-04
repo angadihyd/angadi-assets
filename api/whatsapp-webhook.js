@@ -337,6 +337,33 @@ const PHOTOS = {
 };
 const SITE = 'https://www.angadi.farm';
 
+// One-line story per item (menu list description + photo card).
+const TAGS = {
+  en: {
+    'goat-meat': 'Free-range local goat, handpicked from our farmers',
+    'goat-legs': 'Paya from our free-range village goats',
+    'goat-liver': 'Fresh liver from free-range local goats',
+    'goat-head': 'From our free-range village goats',
+    'country-chicken': 'Free-range natu kodi from village farms',
+    'country-eggs': 'Free-range natu kodi eggs',
+    'bilona-ghee-1kg': 'Bilona ghee from our village farms',
+    'bilona-ghee-500g': 'Bilona ghee from our village farms',
+    'bilona-ghee-250g': 'Bilona ghee from our village farms',
+  },
+  te: {
+    'goat-meat': 'స్వేచ్ఛగా మేసే లోకల్ మేక, మా రైతుల నుండి ఎంచుకున్నది',
+    'goat-legs': 'మా గ్రామ మేకల పాయా',
+    'goat-liver': 'లోకల్ మేక తాజా లివర్',
+    'goat-head': 'మా గ్రామ మేకల నుండి',
+    'country-chicken': 'గ్రామాల నుండి నాటు కోడి',
+    'country-eggs': 'నాటు కోడి గుడ్లు',
+    'bilona-ghee-1kg': 'మా గ్రామాల బిలోనా నెయ్యి',
+    'bilona-ghee-500g': 'మా గ్రామాల బిలోనా నెయ్యి',
+    'bilona-ghee-250g': 'మా గ్రామాల బిలోనా నెయ్యి',
+  },
+};
+function tagOf(lang, p) { return (TAGS[lang] && TAGS[lang][p.slug]) || TAGS.en[p.slug] || p.short_desc || ''; }
+
 // Delivery time slots, worded exactly as the website stores them.
 const SLOTS = {
   slot_m: 'Morning (7 AM – 12 PM)',
@@ -445,7 +472,7 @@ async function showProductList(env, to, ctx, page = 0) {
   const rows = slice.map((p) => ({
     id: `prod:${p.slug}`,
     title: shortTitle(pName(lang, p)),
-    description: `${rupees(p.price)}/${p.unit}${p.short_desc ? ' · ' + p.short_desc : ''}`,
+    description: [...`${rupees(p.price)}/${p.unit}${tagOf(lang, p) ? ' · ' + tagOf(lang, p) : ''}`].slice(0, 72).join(''),
   }));
   if (start + pageSize < products.length) rows.push({ id: `prod_more:${page + 1}`, title: t(lang, 'more_items') });
   const cart = ctx.cart || [];
@@ -467,7 +494,7 @@ function quickSizes(p) {
 }
 async function showProduct(env, to, ctx, p) {
   const lang = ctx.lang || 'en';
-  const body = t(lang, 'card_body', { name: pName(lang, p), price: rupees(p.price), unit: p.unit, desc: p.short_desc ? `\n${p.short_desc}` : '' });
+  const body = t(lang, 'card_body', { name: pName(lang, p), price: rupees(p.price), unit: p.unit, desc: tagOf(lang, p) ? `\n🌿 ${tagOf(lang, p)}` : '' });
   const buttons = [
     ...quickSizes(p).map((q) => ({ id: `p:${p.slug}:${q}`, title: `${qtyLabel(p, q).replace(/ \(.*\)$/, '')} · ${rupees(p.price * q)}` })),
     { id: `pm:${p.slug}`, title: t(lang, 'b_more_sizes') },
@@ -485,27 +512,11 @@ async function showMoreSizes(env, to, ctx, p) {
   await saveState(env, to, 'awaiting_qty', { ...ctx, pendingProduct: p, pendingQty: null });
 }
 
-// The menu itself as photo cards (the big apps' look): a few items per
-// screen, each with its photo and one-tap sizes, then a small nav bar.
-const CARDS_PER_PAGE = 5;
+// The menu is ONE list message (all items, price + one-line story). The
+// photo card appears only for the item the customer picks, so the chat
+// isn't flooded with pictures.
 async function showMenu(env, to, ctx, page = 0) {
-  const lang = ctx.lang || 'en';
-  const all = (await getProducts(env)).filter((p) => p.in_stock !== false);
-  if (!all.length) { await sendText(env, to, t(lang, 'nothing')); return; }
-  const inCart = new Set((ctx.cart || []).map((i) => i.slug));
-  const withPhoto = all.filter((p) => PHOTOS[p.slug] && !inCart.has(p.slug));
-  if (!withPhoto.length) return showProductList(env, to, ctx, 0);
-  const cards = withPhoto.slice(page * CARDS_PER_PAGE, (page + 1) * CARDS_PER_PAGE);
-  const hasMore = withPhoto.length > (page + 1) * CARDS_PER_PAGE;
-  for (const p of cards) await showProduct(env, to, ctx, p);
-  const cart = ctx.cart || [];
-  const nav = [{ id: 'menu_list', title: t(lang, 'b_all_items') }];
-  if (hasMore) nav.push({ id: `menu_more:${page + 1}`, title: t(lang, 'b_more_btn') });
-  if (cart.length) nav.push({ id: 'more_no', title: t(lang, 'b_checkout') });
-  await sendButtons(env, to,
-    (cart.length ? t(lang, 'menu_cart', { n: cart.length, total: rupees(cartSubtotal(cart)) }).split('\n')[0] + '\n' : '') + t(lang, 'menu_nav'),
-    nav);
-  await saveState(env, to, 'awaiting_menu_choice', { ...ctx, productPage: page });
+  return showProductList(env, to, ctx, page);
 }
 
 async function askCut(env, to, ctx, p, qty) {
@@ -677,10 +688,22 @@ async function startOrder(env, to, langHint, ctxIn) {
   const first = nameForHi ? ` ${String(nameForHi).split(' ')[0]}` : '';
   const ctx = { cart: [], windowId: win.id, deliveryDate: win.delivery_date, lang, profileName };
   // Send the welcome right away; look up the last order while it is sent.
-  const [, last] = await Promise.all([
-    sendText(env, to, t(lang, 'welcome', { name: first, day: formatDateIST(win.delivery_date), deadline: formatIST(win.closes_at) })),
-    known ? lastOrder(env, to, lang) : null,
-  ]);
+  const welcome = t(lang, 'welcome', { name: first, day: formatDateIST(win.delivery_date), deadline: formatIST(win.closes_at) });
+  const last = known ? await lastOrder(env, to, lang) : null;
+  const hero = { type: 'image', image: { link: `${SITE}/product/wa/welcome.jpg` } };
+  if (!(last && last.area && last.address)) {
+    // New / first-time: one photo message, three buttons.
+    await sendMessage(env, to, { type: 'interactive', interactive: {
+      type: 'button', header: hero, body: { text: welcome }, footer: { text: t(lang, 'welcome_foot') },
+      action: { buttons: [
+        { type: 'reply', reply: { id: 'menu_list', title: t(lang, 'b_see_menu') } },
+        { type: 'reply', reply: { id: 'show:goat-meat', title: t(lang, 'b_mutton') } },
+        { type: 'reply', reply: { id: 'human_help', title: t(lang, 'b_talk') } },
+      ] } } });
+    await saveState(env, to, 'awaiting_menu_choice', ctx);
+    return;
+  }
+  await sendMessage(env, to, { type: 'image', image: { link: `${SITE}/product/wa/welcome.jpg`, caption: welcome } });
   if (last && last.area && last.address) {
     const total = cartSubtotal(last.cart) + Number(last.area.delivery_fee || 0);
     await sendButtons(env, to, t(lang, 'reorder_card', {
@@ -694,7 +717,6 @@ async function startOrder(env, to, langHint, ctxIn) {
     await saveState(env, to, 'awaiting_reorder', { ...ctx, reorder: last });
     return;
   }
-  await showMenu(env, to, ctx, 0);
 }
 
 // ── Checkout ─────────────────────────────────────────────────
@@ -1125,6 +1147,11 @@ async function routeMessage(env, from, userInput, state) {
     if (qty === null) return showMoreSizes(env, from, ctx, prod);
     if (CUTS[prod.slug]) return askCut(env, from, { ...ctx }, prod, qty);
     return addToCart(env, from, ctx, prod, qty);
+  }
+  if (userInput.kind === 'button' && userInput.value.startsWith('show:')) {
+    const prod = (await getProducts(env)).find((x) => x.slug === userInput.value.slice(5) && x.in_stock !== false);
+    if (!prod) return showProductList(env, from, ctx, 0);
+    return showProduct(env, from, ctx, prod);
   }
   if (userInput.kind === 'button' && userInput.value === 'cart_continue') return showMenu(env, from, { ...ctx, reminded: false }, 0);
   if (userInput.kind === 'button' && userInput.value === 'cart_clear') return showMenu(env, from, { ...ctx, cart: [], reminded: false }, 0);
