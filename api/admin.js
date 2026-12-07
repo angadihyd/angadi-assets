@@ -988,7 +988,10 @@ module.exports = async (req, res) => {
       const video = custom && /^https:\/\/[^\s]+\.mp4$/.test(String(payload.video || '')) ? String(payload.video) : '';
       const extra = { image: video ? '' : image, video, target: String(payload.target || 'menu') };
       if (payload.test) {
-        const to = String(process.env.ADMIN_WHATSAPP_NUMBER || '').replace(/\D/g, '');
+        // Any number the staff types, else the owner's phone.
+        let to = String(payload.testTo || process.env.ADMIN_WHATSAPP_NUMBER || '').replace(/\D/g, '');
+        if (to.length === 10) to = '91' + to;
+        if (!/^\d{11,15}$/.test(to)) { res.status(400).json({ error: 'Check the test number' }); return; }
         let me = { wa: to, name: 'Test' };
         if (custom) {
           const mr = await rest(env, `wa_customers?wa_id=eq.${to}&select=last_inbound_at&limit=1`);
@@ -996,7 +999,7 @@ module.exports = async (req, res) => {
           if (row && row.last_inbound_at) me.lastInbound = Date.parse(row.last_inbound_at);
         }
         const r = custom ? await M.sendCustom(menv, me, text, extra) : await M.sendTemplate(menv, to, tpl, params(me), image);
-        res.status(r.ok ? 200 : 502).json(r.ok ? { ok: true, sent: 1 } : { ok: false, error: r.err });
+        res.status(r.ok ? 200 : 502).json(r.ok ? { ok: true, sent: 1, free: custom && M.inDay(me) } : { ok: false, error: r.err });
         return;
       }
       const seg = M.segments(await M.loadAudience(env, { includeStopped: !!payload.includeStopped }));

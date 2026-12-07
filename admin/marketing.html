@@ -249,7 +249,8 @@ details.card[open] summary{margin-bottom:.8rem}
 
       <div class="card">
         <h3>3. Send</h3>
-        <div class="row" style="margin-top:.6rem"><button class="btn-sm" onclick="send('test')">Test on my phone</button> <button class="btn-main" id="goBtn" onclick="send('go')">Send now</button></div>
+        <div class="row" style="margin-top:.6rem"><label>Test number</label><input class="inp" id="testTo" inputmode="numeric" placeholder="10-digit mobile (empty = owner)" style="max-width:240px"></div>
+        <div class="row"><button class="btn-sm" onclick="send('test')">Send test</button> <button class="btn-main" id="goBtn" onclick="send('go')">Send now</button></div>
         <div class="msg" id="sendMsg"></div>
       </div>
 
@@ -355,8 +356,9 @@ async function send(mode){
   say('', 'Working…'); $('goBtn').disabled = true;
   try {
     if (mode === 'test') {
-      const r = await AdminAPI.call('marketing-send', { ...p, test: true });
-      return r && r.ok ? say('ok', 'Test sent to the owner phone.') : say('err', 'Not sent: ' + ((r && r.error) || 'error'));
+      const testTo = $('testTo').value.trim(); try { localStorage.setItem('wa_test_to', testTo); } catch (e) {}
+      const r = await AdminAPI.call('marketing-send', { ...p, test: true, testTo });
+      return r && r.ok ? say('ok', 'Test sent to ' + (testTo || 'the owner phone') + (r.free ? ' (free).' : '. If nothing arrives, send hi to the bot from that phone and test again.')) : say('err', 'Not sent: ' + ((r && r.error) || 'error'));
     }
     const c = await AdminAPI.call('marketing-send', { ...p, dryRun: true });
     if (!c || !c.ok) return say('err', (c && c.error) || 'Failed');
@@ -472,6 +474,7 @@ async function doImport(){
   if (r && r.ok) { $('impMsg').className='msg ok'; $('impMsg').textContent = r.added + ' added, ' + r.already + ' already there' + (r.invalid ? ', ' + r.invalid + ' skipped (not a mobile number)' : '') + '.'; load(); }
   else { $('impMsg').className='msg err'; $('impMsg').textContent = (r && r.error) || 'Import failed'; $('impBtn').disabled = false; }
 }
+try { $('testTo').value = localStorage.getItem('wa_test_to') || ''; } catch (e) {}
 drawChips(); drawPhotos(); load();
 </script>
 </body>
