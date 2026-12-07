@@ -509,7 +509,8 @@ function entryRow(lang, e) {
 
 async function showProductList(env, to, ctx, page = 0) {
   const lang = ctx.lang || 'en';
-  const products = (await getProducts(env)).filter((p) => p.in_stock !== false);
+  // While meat ordering is closed, only ghee can be added.
+  const products = (await getProducts(env)).filter((p) => p.in_stock !== false && (!ctx.gheeOnly || p.slug.startsWith('bilona')));
   if (!products.length) {
     await sendText(env, to, t(lang, 'nothing'));
     return;
@@ -1099,6 +1100,44 @@ async function requestHumanHelp(env, from, ctx, auto) {
   await saveState(env, from, 'human_handoff', { ...ctx, fails: 0 });
 }
 
+// ── Open one product straight away ───────────────────────────
+// Used by the "Order" button on broadcasts and by replies like "ghee".
+// Ghee can be ordered any day (same rule as the website); everything
+// else needs an open order window.
+const PRODUCT_WORDS = [
+  ['ghee', /ghee|neyyi|నెయ్యి/i],
+  ['boneless', /boneless|kheema|keema|బోన్|కీమా/i],
+  ['goat-liver', /liver|లివర్/i],
+  ['goat-legs', /\bpaya\b|\blegs?\b|పాయా/i],
+  ['country-eggs', /\beggs?\b|guddu|గుడ్/i],
+  ['country-chicken', /chicken|\bkodi\b|చికెన్|కోడి/i],
+  ['goat-meat', /mutton|మటన్/i],
+];
+function productFromText(text) {
+  const tx = String(text || '').trim();
+  if (!tx || tx.length > 40) return null;
+  const hit = PRODUCT_WORDS.find(([, re]) => re.test(tx));
+  return hit ? hit[0] : null;
+}
+async function openTarget(env, to, target, lang, ctx, pre) {
+  const win = pre && pre.win !== undefined ? pre.win : await getOpenWindow(env);
+  const isGhee = target === 'ghee' || String(target).startsWith('bilona');
+  if (target === 'menu' || !target) return startOrder(env, to, ctx.lang, { profileName: ctx.profileName, pre });
+  if (!win && !isGhee) {
+    await sendText(env, to, t(lang, 'closed'));
+    await saveState(env, to, 'idle', { lang });
+    return;
+  }
+  const keep = win ? ctx.windowId === win.id : !!ctx.gheeOnly;
+  const next = { cart: keep ? (ctx.cart || []) : [], lang, profileName: ctx.profileName,
+    ...(win ? { windowId: win.id, deliveryDate: win.delivery_date } : { gheeOnly: true }) };
+  await saveState(env, to, 'awaiting_menu_choice', next);
+  if (GROUPS.some((g) => g.id === target)) return showGroup(env, to, next, target);
+  const prod = (await getProducts(env)).find((p) => p.slug === target && p.in_stock !== false);
+  if (!prod) { await sendText(env, to, t(lang, 'item_gone')); return showProductList(env, to, next, 0); }
+  return showProduct(env, to, next, prod);
+}
+
 // ── Main routing ──────────────────────────────────────────────
 
 const HANDOFF_RESUME_HOURS = 6;
@@ -1154,6 +1193,16 @@ async function routeMessage(env, from, userInput, state) {
   if (userInput.kind === 'button' && userInput.value.startsWith('rate:')) {
     const [, orderId, stars] = userInput.value.split(':');
     return saveRating(env, from, orderId, parseInt(stars, 10) || 3, lang);
+  }
+
+  if (userInput.kind === 'button' && userInput.value.startsWith('shop:')) {
+    return openTarget(env, from, userInput.value.slice(5), lang, ctx, state.pre);
+  }
+  // "ghee", "mutton" … typed at the start or while browsing → that item only.
+  // (Not during checkout, where free text is a name or address.)
+  if (userInput.kind === 'text' && (!state.state || ['idle', 'awaiting_menu_choice', 'awaiting_reorder', 'awaiting_more_items'].includes(state.state))) {
+    const target = productFromText(userInput.value);
+    if (target) return openTarget(env, from, target, lang, ctx, state.pre);
   }
 
   const isRestart = RESTART_WORDS.includes(word);
@@ -1419,6 +1468,8 @@ module.exports = async (req, res) => {
       try { form = JSON.parse(msg.interactive.nfm_reply.response_json || '{}'); } catch (e) { form = {}; }
       userInput = { kind: 'form', value: form };
     }
+    // Quick-reply button on a broadcast: payload says what to open.
+    else if (msg.type === 'button' && String(msg.button?.payload || '').startsWith('shop:')) userInput = { kind: 'button', value: msg.button.payload };
     else if (msg.type === 'button') userInput = { kind: 'text', value: (msg.button?.text || '').trim() };
     else if (msg.type === 'interactive' && msg.interactive?.type === 'list_reply') userInput = { kind: 'list', value: msg.interactive.list_reply.id };
     else if (msg.type === 'interactive' && msg.interactive?.type === 'button_reply') userInput = { kind: 'button', value: msg.interactive.button_reply.id };
@@ -1429,7 +1480,7 @@ module.exports = async (req, res) => {
     const inText = userInput.kind === 'text' ? userInput.value
       : userInput.kind === 'location' ? `[location] ${userInput.value.address || userInput.value.name || ''} https://maps.google.com/?q=${userInput.value.lat},${userInput.value.lng}`
       : userInput.kind === 'form' ? `[form] ${['name', 'address', 'slot', 'pay'].map((k) => userInput.value[k]).filter(Boolean).join(' · ')}`
-      : (msg.type === 'interactive' ? `[tapped] ${msg.interactive?.list_reply?.title || msg.interactive?.button_reply?.title || ''}` : `[${msg.type}]`);
+      : (msg.type === 'interactive' ? `[tapped] ${msg.interactive?.list_reply?.title || msg.interactive?.button_reply?.title || ''}` : msg.type === 'button' ? `[tapped] ${msg.button?.text || ''}` : `[${msg.type}]`);
     userInput.profileName = String(value?.contacts?.[0]?.profile?.name || '').slice(0, 60);
 
     // One round of parallel reads instead of five in a row.

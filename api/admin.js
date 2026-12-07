@@ -853,9 +853,10 @@ module.exports = async (req, res) => {
         { name: 'last_call', category: 'MARKETING', language: 'en', components: [{ type: 'BODY',
           text: 'Last call! Angadi orders for {{1}} close {{2}}. Reply hi to order now.\n\nReply STOP to stop these messages.',
           example: { body_text: [['Sunday, 13 Dec', 'Saturday 9 PM']] } }] },
-        { name: 'custom_update', category: 'MARKETING', language: 'en', components: [{ type: 'BODY',
-          text: 'Hi {{1}}, here is a message from Angadi, village-fresh meat delivered in Hyderabad:\n\n{{2}}\n\nReply hi to order. Reply STOP to stop these messages.',
-          example: { body_text: [['Ravi', 'Fresh country chicken is available this Sunday. Order before Saturday 9 PM.']] } }] },
+        { name: 'offer', category: 'MARKETING', language: 'en', components: [{ type: 'BODY',
+          text: 'Hi {{1}}, here is a message from Angadi, village-fresh food delivered in Hyderabad:\n\n{{2}}\n\nTap the button to order. Reply STOP to stop these messages.',
+          example: { body_text: [['Ravi', 'Pure bilona ghee from our village farms is available now.']] } },
+          { type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: 'Order now' }] }] },
         { name: 'new_number', category: 'MARKETING', language: 'en', components: [{ type: 'BODY',
           text: 'Namaste {{1}}, this is Angadi (you know us on 99499 50743). We now take orders here too: free-range local goats, handpicked from our own farmers, cut fresh on delivery day.\n\nReply hi to see the menu. Reply STOP to stop these messages.',
           example: { body_text: [['Ravi']] } }] },
@@ -878,6 +879,14 @@ module.exports = async (req, res) => {
           for (const base of TEMPLATES.filter((x) => x.category === 'MARKETING')) {
             TEMPLATES.push({ ...base, name: base.name + '_photo', components: [{ type: 'HEADER', format: 'IMAGE', example: { header_handle: [up.h] } }, ...base.components] });
           }
+          // Video version of the "write my own" message.
+          const vid = Buffer.from(await (await fetch('https://www.angadi.farm/product/wa/sample.mp4')).arrayBuffer());
+          const vs = await (await fetch(`https://graph.facebook.com/v25.0/${APP_ID}/uploads?file_name=sample.mp4&file_length=${vid.length}&file_type=video/mp4`, { method: 'POST', headers: { Authorization: `Bearer ${META_ACCESS_TOKEN}` } })).json();
+          if (!vs.id) throw new Error('video session: ' + JSON.stringify(vs).slice(0, 200));
+          const vu = await (await fetch(`https://graph.facebook.com/v25.0/${vs.id}`, { method: 'POST', headers: { Authorization: `OAuth ${META_ACCESS_TOKEN}`, file_offset: '0' }, body: vid })).json();
+          if (!vu.h) throw new Error('video upload: ' + JSON.stringify(vu).slice(0, 200));
+          const offer = TEMPLATES.find((x) => x.name === 'offer');
+          TEMPLATES.push({ ...offer, name: 'offer_video', components: [{ type: 'HEADER', format: 'VIDEO', example: { header_handle: [vu.h] } }, ...offer.components] });
         } catch (e) { TEMPLATES.push({ name: '(photo templates)', _error: String(e.message || e) }); }
         const results = [];
         for (const tpl of TEMPLATES) {
@@ -976,6 +985,8 @@ module.exports = async (req, res) => {
       if (!byName && (!day || !until)) { res.status(400).json({ error: 'day and until required' }); return; }
       const params = (x) => byName ? [x.name] : [day, until];
       const image = /^https:\/\/[^\s]+$/.test(String(payload.image || '')) ? String(payload.image) : '';
+      const video = custom && /^https:\/\/[^\s]+\.mp4$/.test(String(payload.video || '')) ? String(payload.video) : '';
+      const extra = { image: video ? '' : image, video, target: String(payload.target || 'menu') };
       if (payload.test) {
         const to = String(process.env.ADMIN_WHATSAPP_NUMBER || '').replace(/\D/g, '');
         let me = { wa: to, name: 'Test' };
@@ -984,7 +995,7 @@ module.exports = async (req, res) => {
           const row = (mr.ok ? await mr.json() : [])[0];
           if (row && row.last_inbound_at) me.lastInbound = Date.parse(row.last_inbound_at);
         }
-        const r = custom ? await M.sendCustom(menv, me, text, image) : await M.sendTemplate(menv, to, tpl, params(me), image);
+        const r = custom ? await M.sendCustom(menv, me, text, extra) : await M.sendTemplate(menv, to, tpl, params(me), image);
         res.status(r.ok ? 200 : 502).json(r.ok ? { ok: true, sent: 1 } : { ok: false, error: r.err });
         return;
       }
@@ -996,7 +1007,7 @@ module.exports = async (req, res) => {
       if (isImport) list = list.slice(0, Math.min(250, Math.max(1, Number(payload.limit) || 50)));
       if (payload.dryRun) { res.status(200).json({ ok: true, recipients: list.length, free: custom ? list.filter((x) => M.inDay(x)).length : 0 }); return; }
       const mark = isImport ? (x) => M.markPerson(menv, x.wa, { invited_at: new Date().toISOString() }) : undefined;
-      const out = custom ? await M.blastCustom(menv, list, text, image, mark) : await M.blast(menv, list, tpl, params, 400, image, mark);
+      const out = custom ? await M.blastCustom(menv, list, text, extra, mark) : await M.blast(menv, list, tpl, params, 400, image, mark);
       res.status(200).json({ ok: true, ...out });
       return;
     }
@@ -1114,6 +1125,17 @@ module.exports = async (req, res) => {
       return;
     }
 
+    // Videos are too big to pass through this function, so the browser
+    // uploads them straight to storage with a one-time signed link.
+    if (action === 'video-upload-url') {
+      const name = 'wa-video-' + Date.now() + '.mp4';
+      const r = await fetch(`${env.SUPABASE_URL}/storage/v1/object/upload/sign/product-images/${name}`, {
+        method: 'POST', headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json' }, body: '{}' });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.url) { res.status(500).json({ error: 'Could not prepare upload: ' + JSON.stringify(j).slice(0, 200) }); return; }
+      res.status(200).json({ ok: true, uploadUrl: `${env.SUPABASE_URL}/storage/v1${j.url}`, publicUrl: `${env.SUPABASE_URL}/storage/v1/object/public/product-images/${name}` });
+      return;
+    }
     if (action === 'storage-upload') {
       const name = String(payload.name || '').replace(/[^a-zA-Z0-9._-]/g, '');
       const type = String(payload.type || 'image/jpeg');

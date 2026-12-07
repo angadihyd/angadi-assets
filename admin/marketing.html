@@ -212,7 +212,10 @@ details.card[open] summary{margin-bottom:.8rem}
     <div class="admin-topbar">
       <button class="menu-toggle" onclick="toggleAdminSidebar()" aria-label="Menu">☰</button>
       <div class="topbar-title">WhatsApp <span>Marketing</span></div>
-      <button class="btn-sm" onclick="load()">↻ Refresh</button>
+      <div style="display:flex;gap:.5rem">
+        <a class="btn-sm" style="text-decoration:none" target="_blank" rel="noopener" href="https://business.facebook.com/latest/whatsapp_manager/message_templates?business_id=1814711079725843&asset_id=3061533697384166">WhatsApp Manager ↗</a>
+        <button class="btn-sm" onclick="load()">↻</button>
+      </div>
     </div>
     <div class="admin-content mk">
 
@@ -231,9 +234,16 @@ details.card[open] summary{margin-bottom:.8rem}
         <div class="row" id="rowDay" style="margin-top:.8rem"><label>Delivery day</label><input class="inp" id="day" placeholder="Sunday, 13 Dec"></div>
         <div class="row" id="rowUntil"><label>Order before</label><input class="inp" id="until" placeholder="Saturday 9:00 PM"></div>
         <p class="sub" id="msgPreview" style="margin:.6rem 0 0"></p>
-        <div style="margin-top:.9rem;font-size:.78rem;color:rgba(246,237,216,.5);margin-bottom:.4rem">Photo (optional)</div>
+        <div class="row" id="rowTarget" style="margin-top:.8rem"><label>Order button opens</label>
+          <select class="sel" id="target" onchange="pickTarget()">
+            <option value="menu">Full menu</option><option value="ghee">Ghee only</option><option value="goat-meat">Mutton</option><option value="boneless">Boneless &amp; Keema</option><option value="country-chicken">Country chicken</option><option value="country-eggs">Country eggs</option><option value="goat-liver">Liver</option><option value="goat-legs">Paya</option>
+          </select></div>
+        <div style="margin-top:.9rem;font-size:.78rem;color:rgba(246,237,216,.5);margin-bottom:.4rem">Photo or video (optional)</div>
         <div class="ph-grid" id="phGrid"></div>
         <input type="file" id="phFile" accept="image/*" hidden onchange="uploadPhoto(this.files[0])">
+        <input type="file" id="vidFile" accept="video/mp4,video/*" hidden onchange="uploadVideo(this.files[0])">
+        <div class="row" id="rowVideo" style="margin:.7rem 0 0"><button type="button" class="btn-sm" onclick="$('vidFile').click()">🎥 Upload video</button><button type="button" class="btn-sm" id="vidClear" style="display:none" onclick="clearVideo()">Remove video</button><span id="vidMsg" style="font-size:.72rem;color:rgba(246,237,216,.5)">MP4, up to 16 MB</span></div>
+        <video id="vidPreview" controls muted playsinline style="display:none;max-width:300px;width:100%;border-radius:12px;margin-top:.6rem"></video>
         <div class="preview" id="phPreview" style="margin-top:.8rem"><img id="phImg" alt=""></div>
       </div>
 
@@ -290,6 +300,27 @@ function drawChips(){
   $('rowDay').style.display = $('rowUntil').style.display = dated ? '' : 'none';
   $('rowText').style.display = tpl === 'custom' ? '' : 'none';
   $('msgPreview').textContent = PREVIEW[tpl];
+  $('rowTarget').style.display = $('rowVideo').style.display = tpl === 'custom' ? '' : 'none';
+  $('vidPreview').style.display = tpl === 'custom' && video ? 'block' : 'none';
+}
+const TARGET_PHOTO = { ghee:'bilona-ghee', 'goat-meat':'goat-meat', 'country-chicken':'country-chicken', 'country-eggs':'country-eggs', 'goat-liver':'goat-liver', 'goat-legs':'goat-legs' };
+function pickTarget(){ const n = TARGET_PHOTO[$('target').value]; if (n && !video) { photo = 'https://www.angadi.farm/product/wa/' + n + '.jpg'; drawPhotos(); } }
+let video = '';
+function clearVideo(){ video = ''; $('vidClear').style.display = 'none'; $('vidPreview').removeAttribute('src'); $('vidMsg').textContent = 'MP4, up to 16 MB'; drawChips(); }
+async function uploadVideo(file){
+  if (!file) return; $('vidFile').value = '';
+  const note = (t) => { $('vidMsg').textContent = t; };
+  if (file.type !== 'video/mp4') return note('Only MP4 works. Tip: send the video to yourself on WhatsApp, save it, then upload that copy.');
+  if (file.size > 16 * 1024 * 1024) return note('Too big (' + Math.round(file.size/1048576) + ' MB). Send it to yourself on WhatsApp, save it, and upload that smaller copy.');
+  note('Uploading… keep this page open.');
+  try {
+    const r = await AdminAPI.call('video-upload-url', {});
+    if (!r.ok) throw new Error(r.error || 'could not start');
+    const up = await fetch(r.uploadUrl, { method: 'PUT', headers: { 'Content-Type': 'video/mp4' }, body: file });
+    if (!up.ok) throw new Error((await up.text()).slice(0, 160));
+    video = r.publicUrl; photo = ''; drawPhotos();
+    $('vidPreview').src = video; $('vidClear').style.display = ''; note('Video ready.'); drawChips();
+  } catch (e) { note('Upload failed: ' + (e.message || e)); }
 }
 function pickSeg(k){ seg = k; drawChips(); }
 function pickMsg(k){ tpl = k; drawChips(); }
@@ -309,7 +340,7 @@ async function setRule(k, on){
   else { $('ruleMsg').className='msg err'; $('ruleMsg').textContent = 'Failed: ' + ((r&&r.error)||'error'); $('r_'+k).checked = !on; }
 }
 async function send(mode){
-  const p = { template: tpl, text: $('text').value.trim(), day: $('day').value.trim(), until: $('until').value.trim(), segment: seg, includeStopped: $('inclStop').checked, image: photo, limit: Number($('limit').value) || 50 };
+  const p = { template: tpl, text: $('text').value.trim(), day: $('day').value.trim(), until: $('until').value.trim(), segment: seg, includeStopped: $('inclStop').checked, image: photo, video: tpl === 'custom' ? video : '', target: $('target').value, limit: Number($('limit').value) || 50 };
   const m = $('sendMsg'); const say = (cls, t) => { m.className = 'msg ' + cls; m.textContent = t; };
   if (tpl === 'custom' && !p.text) return say('err', 'Type your message first.');
   say('', 'Working…'); $('goBtn').disabled = true;
@@ -330,7 +361,7 @@ async function send(mode){
     load();
   } finally { $('goBtn').disabled = false; }
 }
-const WANT = ['custom_update','custom_update_photo','new_number','new_number_photo','orders_open','orders_open_photo','last_call','last_call_photo','we_miss_you','we_miss_you_photo','order_update','new_order_alert'];
+const WANT = ['offer','offer_photo','offer_video','new_number','new_number_photo','orders_open','orders_open_photo','last_call','last_call_photo','we_miss_you','we_miss_you_photo','order_update','new_order_alert'];
 async function loadTpl(){
   const r = await AdminAPI.call('wa-templates', {});
   const list = (r && r.data) || [];
@@ -355,7 +386,7 @@ function drawPhotos(){
     + '<button type="button" class="ph" onclick="$(\'phFile\').click()">📷<br>Upload</button>';
   $('phPreview').style.display = photo ? 'block' : 'none'; if (photo) $('phImg').src = photo;
 }
-function pickPhoto(u){ photo = u; drawPhotos(); }
+function pickPhoto(u){ photo = u; if (u && video) clearVideo(); drawPhotos(); }
 function compressImage(file, maxDim, quality){
   return new Promise((resolve, reject) => {
     const img = new Image(); const url = URL.createObjectURL(file);

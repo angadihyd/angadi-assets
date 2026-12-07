@@ -162,26 +162,46 @@ async function importContacts(env, rows) {
   return { added, already: body.length - added, invalid };
 }
 
-// Your own message. People who wrote to the bot in the last 24 hours get it
-// exactly as typed, free. Everyone else gets it inside the approved
-// "custom_update" template (one line, paid).
+// Your own message, with an optional photo or video and an order button.
+// People who wrote to the bot in the last 24 hours get it exactly as typed,
+// free. Everyone else gets it inside the approved "offer" template (one
+// paragraph, paid). The button tells the bot what to open ("ghee", a
+// product slug, or "menu").
 const inDay = (x, now = Date.now()) => !!x.lastInbound && now - x.lastInbound < 23.5 * 3600000;
-async function sendCustom(env, x, text, image) {
-  if (!inDay(x)) return sendTemplate(env, x.wa, 'custom_update', [x.name, text.replace(/\s*\n+\s*/g, ' • ')], image);
+const BUTTON_LABELS = { ghee: '🧈 Order Ghee', 'goat-meat': '🐐 Order Mutton', boneless: '🥩 Boneless / Keema', 'country-chicken': '🐔 Order Chicken', 'country-eggs': '🥚 Order Eggs', 'goat-liver': 'Order Liver', 'goat-legs': 'Order Paya', menu: '📋 See menu' };
+async function sendCustom(env, x, text, opts = {}) {
+  const { image, video } = opts;
+  const target = BUTTON_LABELS[opts.target] ? opts.target : 'menu';
+  const free = inDay(x);
+  let body;
+  if (free) {
+    const interactive = { type: 'button', body: { text: text.slice(0, 1024) },
+      action: { buttons: [{ type: 'reply', reply: { id: 'shop:' + target, title: BUTTON_LABELS[target] } }] } };
+    if (video) interactive.header = { type: 'video', video: { link: video } };
+    else if (image) interactive.header = { type: 'image', image: { link: image } };
+    body = { type: 'interactive', interactive };
+  } else {
+    const components = [
+      { type: 'body', parameters: [x.name, text.replace(/\s*\n+\s*/g, ' • ')].map((v) => ({ type: 'text', text: String(v || '').replace(/\s+/g, ' ').trim().slice(0, 600) || 'there' })) },
+      { type: 'button', sub_type: 'quick_reply', index: '0', parameters: [{ type: 'payload', payload: 'shop:' + target }] },
+    ];
+    if (video) components.unshift({ type: 'header', parameters: [{ type: 'video', video: { link: video } }] });
+    else if (image) components.unshift({ type: 'header', parameters: [{ type: 'image', image: { link: image } }] });
+    body = { type: 'template', template: { name: video ? 'offer_video' : image ? 'offer_photo' : 'offer', language: { code: 'en' }, components } };
+  }
   const r = await fetch(`${GRAPH}/${env.META_PHONE_NUMBER_ID}/messages`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${env.META_ACCESS_TOKEN}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ messaging_product: 'whatsapp', to: x.wa,
-      ...(image ? { type: 'image', image: { link: image, caption: text } } : { type: 'text', text: { body: text } }) }),
+    body: JSON.stringify({ messaging_product: 'whatsapp', to: x.wa, ...body }),
   });
   return r.ok ? { ok: true } : { ok: false, err: (await r.text()).slice(0, 300) };
 }
-async function blastCustom(env, list, text, image, onSent) {
+async function blastCustom(env, list, text, opts, onSent) {
   let sent = 0, failed = 0, firstError = null, templateFails = 0, templateOk = 0;
   for (const x of list.slice(0, 400)) {
     const free = inDay(x);
     if (!free && templateFails >= 3 && !templateOk) { failed++; continue; } // template not ready
-    const r = await sendCustom(env, x, text, image);
+    const r = await sendCustom(env, x, text, opts);
     if (r.ok) { sent++; if (!free) templateOk++; if (onSent) await onSent(x); }
     else { failed++; if (!free) templateFails++; firstError = firstError || r.err; }
   }
