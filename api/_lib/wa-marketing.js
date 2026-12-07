@@ -5,8 +5,13 @@
 //
 //  Rules live in site_settings key "wa_marketing":
 //    { rules: { weekly_open:{on}, last_call:{on}, winback:{on}, cart_reminder:{on} },
-//      sent: { "open:<windowId>": iso, "last:<windowId>": iso },
-//      winback_sent: { "<wa_id>": iso } }
+//      sent: { "open:<windowId>": iso, "last:<windowId>": iso }, photo }
+//  site_settings is PUBLIC READ — never put phone numbers in it. Per-person
+//  history lives in wa_customers (invited_at, winback_at), which is private.
+//
+//  Imported contacts (wa_customers.source = 'import') are kept in their own
+//  group until they message the bot or order; they are never included in
+//  "everyone" or the automatic messages.
 //  Everything defaults OFF except the free cart reminder (only ever sent
 //  inside the 24 h window, so it costs nothing).
 //
@@ -37,12 +42,12 @@ async function getJSON(env, path) {
 
 const DEFAULTS = {
   rules: { weekly_open: { on: false }, last_call: { on: false }, winback: { on: false }, cart_reminder: { on: true } },
-  sent: {}, winback_sent: {},
+  sent: {},
 };
 async function getSettings(env) {
   const rows = await getJSON(env, 'site_settings?key=eq.wa_marketing&select=value&limit=1');
   const v = (rows[0] && rows[0].value) || {};
-  return { rules: { ...DEFAULTS.rules, ...(v.rules || {}) }, sent: v.sent || {}, winback_sent: v.winback_sent || {}, photo: v.photo || '' };
+  return { rules: { ...DEFAULTS.rules, ...(v.rules || {}) }, sent: v.sent || {}, photo: v.photo || '' };
 }
 async function saveSettings(env, value) {
   await rest(env, 'site_settings?on_conflict=key', {
@@ -57,7 +62,7 @@ const last10 = (p) => String(p || '').replace(/\D/g, '').slice(-10);
 // { wa, name, orders, lastOrder(ms|null), src:'chat'|'web' }.
 async function loadAudience(env, opts = {}) {
   const [custs, orders] = await Promise.all([
-    getJSON(env, 'wa_customers?select=wa_id,name,opted_out,last_inbound_at&limit=5000'),
+    getJSON(env, 'wa_customers?select=wa_id,name,opted_out,last_inbound_at,source,invited_at,winback_at&limit=5000'),
     getJSON(env, 'orders?select=customer,placed_at,status,cod_collection&status=not.in.(cancelled,pending,amount_mismatch)&order=placed_at.desc&limit=5000'),
   ]);
   const people = new Map();
@@ -68,7 +73,10 @@ async function loadAudience(env, opts = {}) {
   for (const c of custs) {
     const p10 = last10(c.wa_id);
     if (p10.length !== 10) continue;
-    const x = get(p10); x.chat = true; x.name = x.name || c.name || ''; if (c.opted_out) x.out = true;
+    const x = get(p10);
+    if (c.source === 'import' && !c.last_inbound_at) { x.imported = true; x.invitedAt = c.invited_at || null; }
+    else x.chat = true;
+    x.name = x.name || c.name || ''; if (c.opted_out) x.out = true; if (c.winback_at) x.winbackAt = Date.parse(c.winback_at);
   }
   for (const o of orders) {
     const cu = o.customer || {};
@@ -82,11 +90,17 @@ async function loadAudience(env, opts = {}) {
     x.name = x.name || String(cu.name || '').split(' ')[0];
     if (o.cod_collection === 'unpaid') x.owes = true;
   }
-  return [...people.values()].filter((x) => (x.chat || x.web) && (opts.includeStopped || !x.out) && !x.owes);
+  return [...people.values()].filter((x) => (x.chat || x.web || x.imported) && (opts.includeStopped || !x.out) && !x.owes);
 }
 
-function segments(list, now = Date.now()) {
+function segments(everyone, now = Date.now()) {
+  // An imported contact who has since ordered or opted in is a normal customer.
+  const cold = (x) => x.imported && !x.chat && !x.web && !x.orders;
+  const list = everyone.filter((x) => !cold(x));
+  const imported = everyone.filter(cold);
   return {
+    imported: imported.filter((x) => !x.invitedAt),
+    imported_done: imported.filter((x) => x.invitedAt),
     all: list,
     recent: list.filter((x) => x.lastOrder && now - x.lastOrder <= 56 * DAY),
     lapsed: list.filter((x) => x.lastOrder && now - x.lastOrder > 21 * DAY && now - x.lastOrder <= 120 * DAY),
@@ -120,13 +134,41 @@ async function sendTemplate(env, to, name, params, image) {
   return { ok: false, err: (await r.text()).slice(0, 300) };
 }
 
+async function markPerson(env, wa, fields) {
+  await rest(env, 'wa_customers?on_conflict=wa_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify({ wa_id: wa, ...fields }) });
+}
+
+// Adds contacts to the private customer table. Existing customers are left
+// untouched. rows: [{ phone, name }] → { added, already, invalid }
+const OWN_NUMBERS = ['9949950743', '6309250743'];
+async function importContacts(env, rows) {
+  const seen = new Map(); let invalid = 0;
+  for (const r of rows.slice(0, 5000)) {
+    let d = String((r && r.phone) || '').replace(/\D/g, '');
+    if (d.length === 12 && d.startsWith('91')) d = d.slice(2);
+    if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
+    if (!/^[6-9]\d{9}$/.test(d) || OWN_NUMBERS.includes(d)) { invalid++; continue; }
+    if (!seen.has(d)) seen.set(d, String(r.name || '').trim().slice(0, 40));
+  }
+  const body = [...seen].map(([d, name]) => ({ wa_id: '91' + d, name: name || null, source: 'import' }));
+  let added = 0;
+  for (let i = 0; i < body.length; i += 500) {
+    const res = await rest(env, 'wa_customers?on_conflict=wa_id&select=wa_id', { method: 'POST',
+      headers: { Prefer: 'resolution=ignore-duplicates,return=representation' }, body: JSON.stringify(body.slice(i, i + 500)) });
+    if (!res.ok) throw new Error((await res.text()).slice(0, 200));
+    added += (await res.json()).length;
+  }
+  return { added, already: body.length - added, invalid };
+}
+
 // Sends one template to a list; stops early if Meta rejects the first few
 // (template not approved / no payment method) so we don't spam errors.
-async function blast(env, list, name, paramsFor, cap = 400, image = '') {
+async function blast(env, list, name, paramsFor, cap = 400, image = '', onSent) {
   let sent = 0, failed = 0, firstError = null;
   for (const x of list.slice(0, cap)) {
     const r = await sendTemplate(env, x.wa, name, paramsFor(x), image);
-    if (r.ok) sent++; else { failed++; firstError = firstError || r.err; if (failed >= 3 && !sent) break; }
+    if (r.ok) { sent++; if (onSent) await onSent(x); } else { failed++; firstError = firstError || r.err; if (failed >= 3 && !sent) break; }
   }
   return { sent, failed, firstError };
 }
@@ -189,15 +231,13 @@ async function runMarketing(env, now = Date.now(), force = {}) {
     out.last_call = await blast(env, todo, 'last_call', () => [fmtDay(win.delivery_date), fmtUntil(Date.parse(win.closes_at))], 400, st.photo);
   }
   if (st.rules.winback.on || force.winback) {
-    const cutoff = now - 30 * DAY;
-    for (const k of Object.keys(st.winback_sent)) if (Date.parse(st.winback_sent[k]) < cutoff) delete st.winback_sent[k];
-    const todo = seg.lapsed.filter((x) => !st.winback_sent[x.wa]).slice(0, 50);
-    todo.forEach((x) => { st.winback_sent[x.wa] = new Date(now).toISOString(); });
-    await saveSettings(env, st);
+    const todo = seg.lapsed.filter((x) => !x.winbackAt || now - x.winbackAt > 30 * DAY).slice(0, 50);
+    // marked before sending so a retry can't message anyone twice
+    for (const x of todo) await markPerson(env, x.wa, { winback_at: new Date(now).toISOString() });
     out.winback = await blast(env, todo, 'we_miss_you', (x) => [x.name], 400, st.photo);
   }
   if (st.rules.cart_reminder.on || force.cart_reminder) out.cart_reminder = await cartReminders(env, now);
   return out;
 }
 
-module.exports = { getSettings, saveSettings, loadAudience, segments, blast, sendTemplate, runMarketing, fmtDay, fmtUntil, currentWindow, cartReminders };
+module.exports = { markPerson, importContacts, getSettings, saveSettings, loadAudience, segments, blast, sendTemplate, runMarketing, fmtDay, fmtUntil, currentWindow, cartReminders };

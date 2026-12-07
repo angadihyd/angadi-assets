@@ -218,6 +218,7 @@ tr:hover td{background:rgba(255,255,255,0.015);}
         <div class="mini-stat"><div><div class="mini-stat-val" id="nLapsed">–</div><div class="mini-stat-label">Lapsed 3+ wks</div></div></div>
         <div class="mini-stat"><div><div class="mini-stat-val" id="nNever">–</div><div class="mini-stat-label">Chatted, never ordered</div></div></div>
         <div class="mini-stat"><div><div class="mini-stat-val" id="nWeb">–</div><div class="mini-stat-label">Website opt-ins</div></div></div>
+        <div class="mini-stat"><div><div class="mini-stat-val" id="nImp">–</div><div class="mini-stat-label">Imported, waiting</div></div></div>
       </div>
 
       <div class="card">
@@ -231,11 +232,21 @@ tr:hover td{background:rgba(255,255,255,0.015);}
       </div>
 
       <div class="card">
+        <h3>Import contacts</h3>
+        <p class="sub">Upload a CSV or a phone contacts file (.vcf), or paste numbers. They go into a separate “Imported” group and are not included in the automatic messages until they message the bot or order.</p>
+        <div class="row"><label>File</label><input type="file" id="impFile" accept=".csv,.vcf,.txt,text/csv,text/vcard" onchange="readImport(this.files[0])" style="font-size:.8rem;color:rgba(246,237,216,.7);max-width:100%"></div>
+        <div class="row" id="atRow" style="display:none"><label></label><label style="min-width:0;display:flex;gap:.5rem;align-items:center;cursor:pointer;color:rgba(246,237,216,.7)"><input type="checkbox" id="onlyAt" checked onchange="parseImport()"> Only names containing @ (your customers, not family)</label></div>
+        <div class="row" style="align-items:flex-start"><label>Or paste</label><textarea class="inp" id="impText" rows="3" placeholder="98765 43210, Ravi" oninput="pasteImport()" style="max-width:420px;resize:vertical"></textarea></div>
+        <div class="row"><button class="btn-main" id="impBtn" onclick="doImport()" disabled>Import</button><span id="impMsg" class="msg" style="margin:0">Nothing chosen yet.</span></div>
+      </div>
+
+      <div class="card">
         <h3>Send now</h3>
         <p class="sub">Send a template to a group right away. Pick a photo (or upload your own) to show it on top of the message. Use “Test to me” first: it goes to your own admin WhatsApp number.</p>
         <div class="row"><label>Message</label>
           <select class="sel" id="tpl" onchange="tplChange()">
             <option value="orders_open">Orders are open</option>
+            <option value="new_number">Our new WhatsApp (for imported)</option>
             <option value="last_call">Last call</option>
             <option value="we_miss_you">We miss you</option>
           </select></div>
@@ -248,13 +259,16 @@ tr:hover td{background:rgba(255,255,255,0.015);}
         <div class="preview" id="phPreview"><img id="phImg" alt=""></div>
         <div class="row" id="phAutoRow" style="display:none"><label></label><button class="btn-sm" onclick="useForAuto()">Use this photo for automatic messages too</button> <span id="phAutoNote" style="font-size:.72rem;color:rgba(246,237,216,.45)"></span></div>
         <div class="row"><label>Send to</label>
-          <select class="sel" id="seg">
+          <select class="sel" id="seg" onchange="$('rowLimit').style.display = this.value==='imported' ? '' : 'none'">
             <option value="all">Everyone reachable</option>
             <option value="recent">Ordered in last 8 weeks</option>
             <option value="lapsed">Lapsed (3+ weeks)</option>
             <option value="never">Chatted, never ordered</option>
             <option value="web">Website opt-ins</option>
+            <option value="imported">Imported, not yet messaged</option>
+            <option value="imported_done">Imported, already messaged</option>
           </select></div>
+        <div class="row" id="rowLimit" style="display:none"><label>How many now</label><input class="inp" id="limit" type="number" value="50" min="1" max="250" style="max-width:110px"> <span style="font-size:.72rem;color:rgba(246,237,216,.45)">Start with 50. Meta allows about 250 new people a day.</span></div>
         <div class="row"><label></label><label style="min-width:0;display:flex;gap:.5rem;align-items:center;color:rgba(246,237,216,.7);cursor:pointer"><input type="checkbox" id="inclStop"> Also include people who replied STOP</label></div>
         <div class="row" style="margin-top:.4rem"><button class="btn-sm" onclick="send('test')">Test to me</button> <button class="btn-sm" onclick="send('count')">Count recipients</button> <button class="btn-main" id="goBtn" onclick="send('go')">Send</button></div>
         <div class="msg" id="sendMsg"></div>
@@ -296,7 +310,7 @@ async function load(){
   if (!r || r.error) { $('ruleMsg').className='msg err'; $('ruleMsg').textContent = 'Could not load: ' + ((r && r.error) || 'error'); return; }
   ov = r;
   $('nAll').textContent = r.counts.all; $('nRecent').textContent = r.counts.recent; $('nLapsed').textContent = r.counts.lapsed;
-  $('nNever').textContent = r.counts.never; $('nWeb').textContent = r.counts.web;
+  $('nImp').textContent = r.counts.imported; $('nNever').textContent = r.counts.never; $('nWeb').textContent = r.counts.web;
   ['weekly_open','last_call','winback','cart_reminder'].forEach(k => { $('r_'+k).checked = !!(r.rules[k] && r.rules[k].on); });
   autoPhoto = r.photo || ''; $('phAutoNote').textContent = autoPhoto ? 'Automatic messages use a photo.' : 'Automatic messages: no photo.';
   if (r.window && !$('day').value) { $('day').value = r.window.day; $('until').value = r.window.until; }
@@ -308,9 +322,9 @@ async function setRule(k, on){
   if (r && r.ok) { $('ruleMsg').className='msg ok'; $('ruleMsg').textContent = 'Saved.'; }
   else { $('ruleMsg').className='msg err'; $('ruleMsg').textContent = 'Failed: ' + ((r&&r.error)||'error'); $('r_'+k).checked = !on; }
 }
-function tplChange(){ const w = $('tpl').value === 'we_miss_you'; $('rowDay').style.display = w ? 'none' : ''; $('rowUntil').style.display = w ? 'none' : ''; }
+function tplChange(){ const w = $('tpl').value === 'we_miss_you' || $('tpl').value === 'new_number'; $('rowDay').style.display = w ? 'none' : ''; $('rowUntil').style.display = w ? 'none' : ''; }
 async function send(mode){
-  const p = { template: $('tpl').value, day: $('day').value.trim(), until: $('until').value.trim(), segment: $('seg').value, includeStopped: $('inclStop').checked, image: photo };
+  const p = { template: $('tpl').value, day: $('day').value.trim(), until: $('until').value.trim(), segment: $('seg').value, includeStopped: $('inclStop').checked, image: photo, limit: Number($('limit').value) || 50 };
   const m = $('sendMsg'); m.className='msg'; m.textContent='Working…';
   if (mode === 'test') p.test = true;
   if (mode === 'count') p.dryRun = true;
@@ -325,7 +339,7 @@ async function send(mode){
     m.textContent = mode==='count' ? (r.recipients + ' people would receive this.') : ('Sent ' + r.sent + (r.failed ? ', failed ' + r.failed + (r.firstError ? ' — ' + r.firstError : '') : '') + '.');
   } else { m.className='msg err'; m.textContent = 'Failed: ' + ((r&&(r.error))||'error'); }
 }
-const WANT = ['orders_open','orders_open_photo','last_call','last_call_photo','we_miss_you','we_miss_you_photo','order_update','new_order_alert'];
+const WANT = ['new_number','new_number_photo','orders_open','orders_open_photo','last_call','last_call_photo','we_miss_you','we_miss_you_photo','order_update','new_order_alert'];
 async function loadTpl(){
   const r = await AdminAPI.call('wa-templates', {});
   const list = (r && r.data) || [];
@@ -379,6 +393,54 @@ async function useForAuto(){
   const r = await AdminAPI.call('marketing-set-photo', { photo });
   if (r && r.ok) { autoPhoto = photo; $('phAutoNote').textContent = photo ? 'Saved: automatic messages use this photo.' : 'Saved: automatic messages have no photo.'; }
   else $('phAutoNote').textContent = 'Failed: ' + ((r && r.error) || 'error');
+}
+let impRaw = '', impKind = '', impRows = [];
+function csvLine(l){ const out=[]; let cur='', q=false; for (let i=0;i<l.length;i++){ const c=l[i];
+  if (q) { if (c==='"') { if (l[i+1]==='"') { cur+='"'; i++; } else q=false; } else cur+=c; }
+  else if (c==='"') q=true; else if (c===',' || c===';' || c==='\t') { out.push(cur); cur=''; } else cur+=c; }
+  out.push(cur); return out; }
+const digits = (v) => String(v||'').replace(/\D/g,'');
+const looksPhone = (v) => { const d = digits(v); return d.length >= 10 && d.length <= 12 && /^[\d\s+()\-]+$/.test(String(v).trim()); };
+function parseVcf(text, onlyAt){
+  const rows = [];
+  for (const card of text.replace(/\r?\n[ \t]/g,'').split(/END:VCARD/i)) {
+    const lines = card.split(/\r?\n/);
+    const fn = lines.find(l => /^FN[;:]/i.test(l)); let name = fn ? fn.slice(fn.indexOf(':')+1).replace(/\\(.)/g,'$1').trim() : '';
+    if (onlyAt && !name.includes('@')) continue;
+    name = name.split('@')[0].trim();
+    for (const l of lines) if (/^(item\d+\.)?TEL[;:]/i.test(l)) { rows.push({ phone: l.slice(l.lastIndexOf(':')+1), name }); break; }
+  }
+  return rows;
+}
+function parseTable(text){
+  const rows = [];
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const cells = csvLine(line); const i = cells.findIndex(looksPhone);
+    if (i < 0) continue;
+    const name = (cells[i+1] || '').trim();
+    rows.push({ phone: cells[i], name: looksPhone(name) ? '' : name });
+  }
+  return rows;
+}
+function parseImport(){
+  impRows = impKind === 'vcf' ? parseVcf(impRaw, $('onlyAt').checked) : parseTable(impRaw);
+  const uniq = new Set(impRows.map(r => digits(r.phone).slice(-10)));
+  $('impBtn').disabled = !uniq.size;
+  $('impMsg').className = 'msg'; $('impMsg').textContent = uniq.size ? uniq.size + ' numbers found.' : 'No numbers found.';
+}
+function readImport(file){
+  if (!file) return;
+  const fr = new FileReader();
+  fr.onload = () => { impRaw = String(fr.result); impKind = /BEGIN:VCARD/i.test(impRaw) ? 'vcf' : 'csv'; $('atRow').style.display = impKind==='vcf' ? '' : 'none'; $('impText').value=''; parseImport(); };
+  fr.readAsText(file);
+}
+function pasteImport(){ impRaw = $('impText').value; impKind = 'csv'; $('atRow').style.display='none'; $('impFile').value=''; parseImport(); }
+async function doImport(){
+  $('impBtn').disabled = true; $('impMsg').className='msg'; $('impMsg').textContent='Importing…';
+  const r = await AdminAPI.call('contacts-import', { rows: impRows });
+  if (r && r.ok) { $('impMsg').className='msg ok'; $('impMsg').textContent = r.added + ' added, ' + r.already + ' already there' + (r.invalid ? ', ' + r.invalid + ' skipped (not a mobile number)' : '') + '.'; load(); }
+  else { $('impMsg').className='msg err'; $('impMsg').textContent = (r && r.error) || 'Import failed'; $('impBtn').disabled = false; }
 }
 drawPhotos(); tplChange(); load();
 </script>

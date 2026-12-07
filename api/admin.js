@@ -853,6 +853,9 @@ module.exports = async (req, res) => {
         { name: 'last_call', category: 'MARKETING', language: 'en', components: [{ type: 'BODY',
           text: 'Last call! Angadi orders for {{1}} close {{2}}. Reply hi to order now.\n\nReply STOP to stop these messages.',
           example: { body_text: [['Sunday, 13 Dec', 'Saturday 9 PM']] } }] },
+        { name: 'new_number', category: 'MARKETING', language: 'en', components: [{ type: 'BODY',
+          text: 'Namaste {{1}}, this is Angadi (you know us on 99499 50743). We now take orders here too: free-range local goats, handpicked from our own farmers, cut fresh on delivery day.\n\nReply hi to see the menu. Reply STOP to stop these messages.',
+          example: { body_text: [['Ravi']] } }] },
         { name: 'we_miss_you', category: 'MARKETING', language: 'en', components: [{ type: 'BODY',
           text: 'Hi {{1}}, we miss you at Angadi! Fresh village meat is ready for this week. Reply hi to order.\n\nReply STOP to stop these messages.',
           example: { body_text: [['Ravi']] } }] },
@@ -925,7 +928,7 @@ module.exports = async (req, res) => {
       const seg = M.segments(list);
       const win = await M.currentWindow(env, Date.now());
       res.status(200).json({ ok: true, rules: st.rules, sent: st.sent, photo: st.photo,
-        counts: { all: seg.all.length, recent: seg.recent.length, lapsed: seg.lapsed.length, never: seg.never.length, web: seg.web.length },
+        counts: { imported: seg.imported.length, imported_done: seg.imported_done.length, all: seg.all.length, recent: seg.recent.length, lapsed: seg.lapsed.length, never: seg.never.length, web: seg.web.length },
         window: win ? { id: win.id, day: M.fmtDay(win.delivery_date), until: M.fmtUntil(Date.parse(win.closes_at)) } : null });
       return;
     }
@@ -937,6 +940,13 @@ module.exports = async (req, res) => {
       st.rules[rule] = { on: !!payload.on };
       await M.saveSettings(env, st);
       res.status(200).json({ ok: true, rules: st.rules });
+      return;
+    }
+    if (action === 'contacts-import') {
+      const M = require('./_lib/wa-marketing');
+      if (!Array.isArray(payload.rows) || !payload.rows.length) { res.status(400).json({ error: 'No contacts found' }); return; }
+      try { res.status(200).json({ ok: true, ...(await M.importContacts(env, payload.rows)) }); }
+      catch (e) { res.status(500).json({ error: 'Import failed: ' + String(e.message || e) }); }
       return;
     }
     if (action === 'marketing-set-photo') {
@@ -954,10 +964,11 @@ module.exports = async (req, res) => {
       const menv = { ...process.env, SUPABASE_URL: env.SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY: env.SUPABASE_SERVICE_ROLE_KEY };
       if (!menv.META_ACCESS_TOKEN || !menv.META_PHONE_NUMBER_ID) { res.status(500).json({ error: 'WhatsApp not configured' }); return; }
       const tpl = String(payload.template || '');
-      if (!['orders_open', 'last_call', 'we_miss_you'].includes(tpl)) { res.status(400).json({ error: 'bad template' }); return; }
+      if (!['orders_open', 'last_call', 'we_miss_you', 'new_number'].includes(tpl)) { res.status(400).json({ error: 'bad template' }); return; }
       const day = String(payload.day || '').slice(0, 40), until = String(payload.until || '').slice(0, 40);
-      if (tpl !== 'we_miss_you' && (!day || !until)) { res.status(400).json({ error: 'day and until required' }); return; }
-      const params = (x) => tpl === 'we_miss_you' ? [x.name] : [day, until];
+      const byName = tpl === 'we_miss_you' || tpl === 'new_number';
+      if (!byName && (!day || !until)) { res.status(400).json({ error: 'day and until required' }); return; }
+      const params = (x) => byName ? [x.name] : [day, until];
       const image = /^https:\/\/[^\s]+$/.test(String(payload.image || '')) ? String(payload.image) : '';
       if (payload.test) {
         const to = String(process.env.ADMIN_WHATSAPP_NUMBER || '').replace(/\D/g, '');
@@ -966,9 +977,14 @@ module.exports = async (req, res) => {
         return;
       }
       const seg = M.segments(await M.loadAudience(env, { includeStopped: !!payload.includeStopped }));
-      const list = seg[String(payload.segment || 'all')] || [];
+      const segName = String(payload.segment || 'all');
+      let list = seg[segName] || [];
+      // Imported contacts go in small batches (Meta limits new numbers).
+      const isImport = segName === 'imported';
+      if (isImport) list = list.slice(0, Math.min(250, Math.max(1, Number(payload.limit) || 50)));
       if (payload.dryRun) { res.status(200).json({ ok: true, recipients: list.length }); return; }
-      const out = await M.blast(menv, list, tpl, params, 400, image);
+      const out = await M.blast(menv, list, tpl, params, 400, image,
+        isImport ? (x) => M.markPerson(menv, x.wa, { invited_at: new Date().toISOString() }) : undefined);
       res.status(200).json({ ok: true, ...out });
       return;
     }
@@ -982,8 +998,8 @@ module.exports = async (req, res) => {
       const day = String(payload.day || '').slice(0, 40);
       const until = String(payload.until || '').slice(0, 40);
       if (!day || !until) { res.status(400).json({ error: 'day and until required' }); return; }
-      const cr = await rest(env, 'wa_customers?select=wa_id,opted_out&limit=2000');
-      const list = (cr.ok ? await cr.json() : []).filter((c) => !c.opted_out && /^\d{10,15}$/.test(c.wa_id));
+      const MK = require('./_lib/wa-marketing');
+      const list = MK.segments(await MK.loadAudience(env)).all.map((x) => ({ wa_id: x.wa }));
       if (payload.dryRun) { res.status(200).json({ ok: true, recipients: list.length }); return; }
       let sent = 0, failed = 0, firstError = null;
       for (const c of list) {
