@@ -289,7 +289,7 @@ const $ = (id) => document.getElementById(id);
 function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 let ov = null;
 const SEGS = [['all','Everyone'],['recent','Recent buyers'],['lapsed','Not ordered lately'],['never','Chatted, never ordered'],['imported','New numbers'],['imported_done','New numbers, sent before']];
-const MSGS = [['custom','✍️ Write my own'],['orders_open','📣 Orders open'],['last_call','⏰ Last call'],['new_number','📱 Our new number'],['we_miss_you','💌 We miss you']];
+const MSGS = [['custom','✍️ Write my own'],['ghee_reel','🧈 Ghee reel'],['orders_open','📣 Orders open'],['last_call','⏰ Last call'],['new_number','📱 Our new number'],['we_miss_you','💌 We miss you']];
 const PREVIEW = { orders_open:'“Angadi orders are open for (day)! Order before (time): just reply hi.”', last_call:'“Last call! Orders for (day) close (time).”', new_number:'“Namaste, this is Angadi (you know us on 99499 50743). We now take orders here too… Reply hi.”', we_miss_you:'“Hi (name), we miss you at Angadi! Reply hi to order.”', custom:'People who messaged us today get it free, exactly as typed. Others get it in one paragraph (about ₹0.80 each).' };
 let seg = 'all', tpl = 'custom', counts = {};
 function drawChips(){
@@ -323,7 +323,16 @@ async function uploadVideo(file){
   } catch (e) { note('Upload failed: ' + (e.message || e)); }
 }
 function pickSeg(k){ seg = k; drawChips(); }
-function pickMsg(k){ tpl = k; drawChips(); }
+// Ready-made: the ghee reel with its text and a ghee order button.
+const GHEE_TEXT = '🧈 పెరుగు చిలికిన నెయ్యి. Cream నుంచి కాదు, పెరుగు నుంచి.\nAngadi Bilona Ghee (99499 50743 అంగడి నుంచే)\n250 g ₹729 · 500 g ₹1,400 · 1 kg ₹2,699\nఆర్డర్ కోసం కింద బటన్ నొక్కండి.';
+function pickMsg(k){
+  if (k === 'ghee_reel') {
+    tpl = 'custom'; $('text').value = GHEE_TEXT; $('target').value = 'ghee';
+    video = 'https://www.angadi.farm/product/wa/ghee-reel.mp4'; photo = ''; drawPhotos();
+    $('vidPreview').src = video; $('vidClear').style.display = ''; $('vidMsg').textContent = 'Ghee reel ready.';
+  } else tpl = k;
+  drawChips();
+}
 async function load(){
   const r = await AdminAPI.call('marketing-overview', {});
   if (!r || r.error) { $('sendMsg').className='msg err'; $('sendMsg').textContent = 'Could not load: ' + ((r && r.error) || 'error'); return; }
