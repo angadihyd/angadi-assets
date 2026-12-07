@@ -841,6 +841,11 @@ module.exports = async (req, res) => {
       const G = `https://graph.facebook.com/v25.0/${MSG_ACCOUNT}/message_templates`;
       const H = { Authorization: `Bearer ${META_ACCESS_TOKEN}`, 'Content-Type': 'application/json' };
       const TEMPLATES = [
+        // Website login code (api/_lib/send-otp.js). Meta writes the text.
+        { name: 'angadi_login_otp', category: 'AUTHENTICATION', language: 'en', components: [
+          { type: 'BODY', add_security_recommendation: true },
+          { type: 'FOOTER', code_expiration_minutes: 10 },
+          { type: 'BUTTONS', buttons: [{ type: 'OTP', otp_type: 'COPY_CODE', text: 'Copy code' }] }] },
         { name: 'order_update', category: 'UTILITY', language: 'en', components: [{ type: 'BODY',
           text: 'Update on your Angadi order {{1}}: {{2}}.\n\nReply hi to order again, or talk to reach our team.',
           example: { body_text: [['ANG-12345', 'out for delivery']] } }] },

@@ -103,7 +103,7 @@ body{font-family:'DM Sans',sans-serif;background:radial-gradient(ellipse 120% 60
 .phone-input{flex:1;background:none;border:none;outline:none;padding:0 0.9rem;height:48px;font-size:0.9rem;font-family:'DM Sans',sans-serif;color:var(--cream);}
 .phone-input::placeholder{color:rgba(246,237,216,0.18);}
 .otp-boxes{display:flex;gap:0.5rem;margin-bottom:1.5rem;}
-.otp-box{flex:1;height:52px;border-radius:10px;border:1px solid var(--border);background:rgba(255,255,255,0.04);color:var(--cream);font-size:1.5rem;font-weight:700;text-align:center;outline:none;transition:border-color 0.3s;font-family:'Space Mono',monospace;}
+.otp-box{flex:1;min-width:0;width:100%;padding:0;height:52px;border-radius:10px;border:1px solid var(--border);background:rgba(255,255,255,0.04);color:var(--cream);font-size:1.5rem;font-weight:700;text-align:center;outline:none;transition:border-color 0.3s;font-family:'Space Mono',monospace;}
 .otp-box:focus{border-color:var(--clay);}
 .btn-primary{width:100%;background:linear-gradient(135deg,var(--clay),var(--clay-d));color:var(--cream);border:none;padding:0.9rem;border-radius:12px;font-size:0.95rem;font-weight:700;cursor:pointer;transition:all 0.3s;font-family:'DM Sans',sans-serif;}
 .btn-primary:hover{background:linear-gradient(135deg,var(--clay-l),var(--clay));transform:translateY(-1px);}
@@ -211,7 +211,7 @@ body{font-family:'DM Sans',sans-serif;background:radial-gradient(ellipse 120% 60
 
       <div class="method-tabs" id="methodTabs">
         <div class="method-tab active" data-method="email" onclick="switchMethod('email')">Email</div>
-        <div class="method-tab" data-method="phone" id="methodTabPhone" onclick="switchMethod('phone')">Phone number</div>
+        <div class="method-tab" data-method="phone" id="methodTabPhone" onclick="switchMethod('phone')">WhatsApp OTP</div>
       </div>
 
       <!-- SIGN IN -->
@@ -293,25 +293,25 @@ body{font-family:'DM Sans',sans-serif;background:radial-gradient(ellipse 120% 60
 
       <!-- PHONE -->
       <div class="auth-view" id="view-phone-enter">
-        <div class="view-eyebrow">Phone OTP</div>
-        <h1 class="view-title">Enter <span>Phone</span></h1>
-        <p class="view-sub">We'll send a one-time OTP. No password needed.</p>
+        <div class="view-eyebrow">WhatsApp OTP</div>
+        <h1 class="view-title">Your <span>Number</span></h1>
+        <p class="view-sub">We'll send a 6-digit code on WhatsApp. No password needed.</p>
         <div class="auth-status" id="phone-status"></div>
         <div class="form-group"><label class="form-label">Phone Number</label><div class="phone-wrap" id="phoneWrap"><span class="phone-prefix">+91</span><input class="phone-input" id="phoneInput" type="tel" placeholder="9876543210" maxlength="10"></div><span class="field-error" id="phoneErr">Enter valid 10-digit number</span></div>
-        <button class="btn-primary" id="sendOtpBtn" onclick="sendOTP()">Send OTP →</button>
+        <button class="btn-primary" id="sendOtpBtn" onclick="sendOTP()">Send code on WhatsApp →</button>
       </div>
 
       <!-- OTP ENTRY -->
       <div class="auth-view" id="view-phone-otp">
         <div class="view-eyebrow">Enter OTP</div>
         <h1 class="view-title">Enter the <span>OTP</span></h1>
-        <p class="view-sub">Sent to <strong id="verifiedPhone"></strong> <button class="btn-change" onclick="showView('phone-enter')">Change</button></p>
+        <p class="view-sub">Sent on WhatsApp to <strong id="verifiedPhone"></strong> <button class="btn-change" onclick="showView('phone-enter')">Change</button></p>
         <div class="auth-status" id="otp-status"></div>
         <div class="otp-boxes" id="otpBoxes">
-          <input class="otp-box" maxlength="1" type="tel"><input class="otp-box" maxlength="1" type="tel"><input class="otp-box" maxlength="1" type="tel"><input class="otp-box" maxlength="1" type="tel"><input class="otp-box" maxlength="1" type="tel"><input class="otp-box" maxlength="1" type="tel">
+          <input class="otp-box" maxlength="6" type="tel" autocomplete="one-time-code"><input class="otp-box" maxlength="1" type="tel"><input class="otp-box" maxlength="1" type="tel"><input class="otp-box" maxlength="1" type="tel"><input class="otp-box" maxlength="1" type="tel"><input class="otp-box" maxlength="1" type="tel">
         </div>
         <button class="btn-primary" id="verifyBtn" onclick="verifyOTP()">Verify & Continue →</button>
-        <div style="text-align:center;margin-top:1rem;"><button class="btn-resend" id="resendBtn" onclick="resendOTP()" disabled>Resend OTP (<span id="timerCount">30</span>s)</button></div>
+        <div style="text-align:center;margin-top:1rem;"><button class="btn-resend" id="resendBtn" onclick="resendOTP()" disabled>Resend code (60s)</button></div>
       </div>
 
       <!-- PROFILE -->
@@ -439,18 +439,19 @@ document.getElementById('forgotForm').addEventListener('submit',async(e)=>{
 });
 
 async function sendOTP(){
-  clearStatus('phone-status');
+  clearStatus('phone-status');clearStatus('otp-status');
   const phone=document.getElementById('phoneInput').value.replace(/\D/g,'');
   if(!/^[6-9]\d{9}$/.test(phone)){document.getElementById('phoneWrap').classList.add('error');document.getElementById('phoneErr').classList.add('visible');return;}
   document.getElementById('phoneWrap').classList.remove('error');document.getElementById('phoneErr').classList.remove('visible');
   setLoading('sendOtpBtn',true);
-  if(!sb){setLoading('sendOtpBtn',false,'Send OTP →');setStatus('phone-status','error','Can\u2019t reach our sign-in service right now. Please check your connection and try again.');return;}
+  if(!sb){setLoading('sendOtpBtn',false,'Send code on WhatsApp →');setStatus('phone-status','error','Can\u2019t reach our sign-in service right now. Please check your connection and try again.');return;}
   const{error}=await sb.auth.signInWithOtp({phone:'+91'+phone});
-  setLoading('sendOtpBtn',false,'Send OTP →');
-  if(error){setStatus('phone-status','error',error.message);return;}
+  setLoading('sendOtpBtn',false,'Send code on WhatsApp →');
+  if(error){setStatus(document.getElementById('view-phone-otp').classList.contains('active')?'otp-status':'phone-status','error',error.message);return;}
+  document.querySelectorAll('.otp-box').forEach(b=>b.value='');
   document.getElementById('verifiedPhone').textContent='+91 '+phone;showView('phone-otp');startTimer();
 }
-function startTimer(){let t=30;const btn=document.getElementById('resendBtn'),count=document.getElementById('timerCount');btn.disabled=true;clearInterval(otpTimer);otpTimer=setInterval(()=>{t--;count.textContent=t;if(t<=0){clearInterval(otpTimer);btn.disabled=false;btn.textContent='Resend OTP';}},1000);}
+function startTimer(){let t=60;const btn=document.getElementById('resendBtn');btn.disabled=true;clearInterval(otpTimer);const tick=()=>{if(t<=0){clearInterval(otpTimer);btn.disabled=false;btn.textContent='Resend code';return;}btn.textContent='Resend code ('+t+'s)';t--;};tick();otpTimer=setInterval(tick,1000);}
 async function resendOTP(){await sendOTP();}
 async function verifyOTP(){
   const boxes=document.querySelectorAll('.otp-box'),code=[...boxes].map(b=>b.value).join('');
@@ -462,10 +463,12 @@ async function verifyOTP(){
   setLoading('verifyBtn',false,'Verify & Continue →');
   if(error){setStatus('otp-status','error',error.message);return;}
   if(!data.user?.user_metadata?.name){document.getElementById('profilePhoneChip').innerHTML='✓ Verified: <strong>'+phone+'</strong>';showView('profile');}
-  else{window.gaTrack&&gaTrack('login',{method:'phone'});logLogin(data.user?.id,data.user?.user_metadata?.name||'','',phone,'phone');await loadProfile(data.user?.id,phone);showSuccessView('there');}
+  else{window.gaTrack&&gaTrack('login',{method:'phone'});logLogin(data.user?.id,data.user?.user_metadata?.name||'','',phone,'phone');saveLocalUser({id:data.user?.id,name:data.user.user_metadata.name,phone,email:''});showSuccessView(data.user.user_metadata.name);}
 }
 document.querySelectorAll('.otp-box').forEach((box,i,boxes)=>{
-  box.addEventListener('input',()=>{if(box.value&&i<boxes.length-1)boxes[i+1].focus();});
+  const fill=(text)=>{const d=text.replace(/\D/g,'').slice(0,6);[...boxes].forEach((b,k)=>b.value=d[k]||'');boxes[Math.min(d.length,5)].focus();if(d.length===6)verifyOTP();};
+  box.addEventListener('paste',e=>{e.preventDefault();fill((e.clipboardData||window.clipboardData).getData('text'));});
+  box.addEventListener('input',()=>{if(box.value.length>1){fill(box.value);return;}if(box.value&&i<boxes.length-1)boxes[i+1].focus();});
   box.addEventListener('keydown',e=>{if(e.key==='Backspace'&&!box.value&&i>0)boxes[i-1].focus();});
 });
 document.getElementById('profileForm').addEventListener('submit',async(e)=>{
@@ -475,7 +478,7 @@ document.getElementById('profileForm').addEventListener('submit',async(e)=>{
   [{id:'pName',errId:'pNameErr',test:v=>v.length>=2,val:name}].forEach(c=>{const el=document.getElementById(c.id),err=document.getElementById(c.errId);if(!c.test(c.val)){el.classList.add('error');err.classList.add('visible');ok=false;}else{el.classList.remove('error');err.classList.remove('visible');}});
   if(!ok)return;
   setLoading('profileBtn',true);
-  if(sb){try{const{data:{user}}=await sb.auth.getUser();if(user?.id){await sb.from('profiles').upsert({id:user.id,name,phone:user.phone||''});if(flat&&area)await sb.from('addresses').upsert({user_id:user.id,flat,area,pincode,city:'Hyderabad',is_default:true});logLogin(user.id,name,'',user.phone||'','phone');}}catch(ex){}}
+  if(sb){try{const{data:{user}}=await sb.auth.getUser();if(user?.id){await sb.auth.updateUser({data:{name}});await sb.from('profiles').upsert({id:user.id,name,phone:user.phone?'+'+user.phone:''});saveLocalUser({id:user.id,phone:user.phone?'+'+user.phone:'',email:''});if(flat&&area)await sb.from('addresses').upsert({user_id:user.id,flat,area,pincode,city:'Hyderabad',is_default:true});logLogin(user.id,name,'',user.phone||'','phone');}}catch(ex){}}
   saveLocalUser({name,address:{flat,area,pincode,city:'Hyderabad'}});setLoading('profileBtn',false,'Save & Continue →');window.gaTrack&&gaTrack('sign_up',{method:'phone'});showSuccessView(name);
 });
 function showSuccessView(name){showView('success');const redirect=getRedirect();document.getElementById('redirectMsg').textContent='Taking you to '+(redirect.includes('checkout')?'checkout':redirect.includes('cart')?'your cart':'the shop')+'…';setTimeout(()=>{window.location.href=redirect;},700);}
@@ -560,6 +563,11 @@ async function signInWithMicrosoft(){
     if(ext.azure) document.getElementById('msBtn').style.display='flex';
     const phoneTab=document.getElementById('methodTabPhone');
     if(phoneTab && !ext.phone) phoneTab.style.display='none';
+    if(phoneTab && ext.phone){
+      phoneTab.parentNode.prepend(phoneTab);
+      // only if the visitor is still on the untouched default screen
+      if(document.getElementById('view-email-signin').classList.contains('active') && !document.getElementById('siEmail').value) switchMethod('phone');
+    }
   }catch(e){ /* leave the default email form visible */ }
 })();
 

@@ -1399,6 +1399,13 @@ async function routeMessage(env, from, userInput, state) {
 module.exports = async (req, res) => {
   const env = process.env;
 
+  // Supabase "Send SMS" hook (public URL /api/send-otp is rewritten here):
+  // delivers the login code on WhatsApp. It checks its own signature.
+  if ((req.query && req.query.otp === '1') || /[?&]otp=1\b/.test(req.url || '')
+      || req.headers['webhook-signature']) {
+    return require('./_lib/send-otp')(req, res);
+  }
+
   // Razorpay Payment Link webhook (public URL /api/whatsapp-payment-webhook
   // is rewritten here by vercel.json). Merged into this function to stay
   // within the Hobby plan's 12-function limit.

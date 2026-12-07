@@ -23,6 +23,10 @@
   ],
   "rewrites": [
     {
+      "source": "/api/send-otp",
+      "destination": "/api/whatsapp-webhook?otp=1"
+    },
+    {
       "source": "/api/whatsapp-payment-webhook",
       "destination": "/api/whatsapp-webhook?razorpay=1"
     },

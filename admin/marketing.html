@@ -372,7 +372,7 @@ async function send(mode){
     load();
   } finally { $('goBtn').disabled = false; }
 }
-const WANT = ['offer','offer_photo','offer_video','new_number','new_number_photo','orders_open','orders_open_photo','last_call','last_call_photo','we_miss_you','we_miss_you_photo','order_update','new_order_alert'];
+const WANT = ['angadi_login_otp','offer','offer_photo','offer_video','new_number','new_number_photo','orders_open','orders_open_photo','last_call','last_call_photo','we_miss_you','we_miss_you_photo','order_update','new_order_alert'];
 async function loadTpl(){
   const r = await AdminAPI.call('wa-templates', {});
   const list = (r && r.data) || [];
@@ -386,6 +386,9 @@ async function submitTpl(){
   const res = (r && r.results) || [];
   const ok = res.filter(x => x.status === 200).length;
   $('tplMsg').className='msg ok'; $('tplMsg').textContent = ok + ' accepted, ' + (res.length-ok) + ' skipped (already exist).';
+  const otp = res.find(x => x.name === 'angadi_login_otp');
+  const why = otp && otp.status !== 200 && otp.body && otp.body.error;
+  if (why && !/already/i.test(why.error_user_msg || why.message || '')) $('tplMsg').textContent += ' Login code refused: ' + (why.error_user_msg || why.message);
   loadTpl();
 }
 const SITE = 'https://www.angadi.farm/product/wa/';
