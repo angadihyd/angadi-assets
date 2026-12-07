@@ -325,7 +325,7 @@ async function uploadVideo(file){
 }
 function pickSeg(k){ seg = k; drawChips(); }
 // Ready-made: the ghee reel with its text and a ghee order button.
-const GHEE_TEXT = '🧈 పెరుగు చిలికిన నెయ్యి. Cream నుంచి కాదు, పెరుగు నుంచి.\nAngadi Bilona Ghee (99499 50743 అంగడి నుంచే)\n250 g ₹729 · 500 g ₹1,400 · 1 kg ₹2,699\nఆర్డర్ కోసం కింద బటన్ నొక్కండి.';
+const GHEE_TEXT = '🧈 Pure Bilona Ghee from Angadi. Made from curd, not cream.\n250 g ₹729 · 500 g ₹1,400 · 1 kg ₹2,699\nTap the button below to order.';
 function pickMsg(k){
   if (k === 'ghee_reel') {
     tpl = 'custom'; $('text').value = GHEE_TEXT; $('target').value = 'ghee';
