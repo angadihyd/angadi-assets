@@ -158,6 +158,12 @@ tr:hover td{background:rgba(255,255,255,0.015);}
 .ph.on{border-color:var(--gold);box-shadow:0 0 0 2px rgba(212,160,23,.25)}
 .preview{display:none;margin:.2rem 0 .8rem 0;max-width:300px;border-radius:12px;overflow:hidden;border:1px solid var(--border)}
 .preview img{display:block;width:100%;max-height:220px;object-fit:cover}
+.chips{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.7rem}
+.chip{background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:30px;color:var(--cream);padding:.6rem 1rem;font-size:.84rem;cursor:pointer;font-family:'DM Sans',sans-serif}
+.chip b{color:var(--gold);margin-left:.35rem}
+.chip.on{background:linear-gradient(135deg,var(--clay),var(--clay-d));border-color:transparent}.chip.on b{color:#fff}
+details.card summary{cursor:pointer;font-weight:600;font-size:.92rem}
+details.card[open] summary{margin-bottom:.8rem}
 .tpl{display:flex;justify-content:space-between;gap:.6rem;font-size:.8rem;padding:.35rem 0}
 .pill{font-size:.66rem;padding:.12rem .5rem;border-radius:20px;font-family:'Space Mono',monospace;letter-spacing:.04em}
 .pill.APPROVED{background:rgba(76,175,80,.15);color:var(--green)}.pill.PENDING,.pill.IN_REVIEW{background:rgba(212,160,23,.15);color:var(--gold)}.pill.REJECTED{background:rgba(229,115,115,.15);color:var(--red)}
@@ -210,87 +216,54 @@ tr:hover td{background:rgba(255,255,255,0.015);}
     </div>
     <div class="admin-content mk">
 
-      <div class="warn" id="tplWarn">Messages sent <b>outside 24 hours</b> use Meta-approved templates and cost about ₹0.80 each (marketing). You need a card added in WhatsApp Manager first. The cart reminder is free because it only goes to people who chatted in the last 24 hours.</div>
-
-      <div class="stats-row">
-        <div class="mini-stat"><div><div class="mini-stat-val" id="nAll">–</div><div class="mini-stat-label">Reachable</div></div></div>
-        <div class="mini-stat"><div><div class="mini-stat-val" id="nRecent">–</div><div class="mini-stat-label">Ordered ≤8 wks</div></div></div>
-        <div class="mini-stat"><div><div class="mini-stat-val" id="nLapsed">–</div><div class="mini-stat-label">Lapsed 3+ wks</div></div></div>
-        <div class="mini-stat"><div><div class="mini-stat-val" id="nNever">–</div><div class="mini-stat-label">Chatted, never ordered</div></div></div>
-        <div class="mini-stat"><div><div class="mini-stat-val" id="nWeb">–</div><div class="mini-stat-label">Website opt-ins</div></div></div>
-        <div class="mini-stat"><div><div class="mini-stat-val" id="nImp">–</div><div class="mini-stat-label">Imported, waiting</div></div></div>
+      <div class="card">
+        <h3>1. Who gets it?</h3>
+        <div class="chips" id="segChips"></div>
+        <div class="row" id="rowLimit" style="display:none;margin:.8rem 0 0"><label>How many now</label><input class="inp" id="limit" type="number" value="50" min="1" max="250" style="max-width:110px"></div>
       </div>
 
       <div class="card">
-        <h3>Automatic messages</h3>
-        <p class="sub">Run every day at 10 AM. Switch on only after the templates below show Approved and a payment method is added.</p>
-        <div class="rule"><div class="t"><b>📣 Announce open orders</b><small>When you open an order window, everyone reachable gets “Orders open for Sunday, 6 Dec — order before Saturday 9 PM”. Once per window.</small></div><label class="sw"><input type="checkbox" id="r_weekly_open" onchange="setRule('weekly_open',this.checked)"><span></span></label></div>
-        <div class="rule"><div class="t"><b>⏰ Last call</b><small>Within 30 hours of closing, people who ordered in the last 8 weeks and haven’t ordered this time get a nudge.</small></div><label class="sw"><input type="checkbox" id="r_last_call" onchange="setRule('last_call',this.checked)"><span></span></label></div>
-        <div class="rule"><div class="t"><b>💌 Win-back</b><small>Customers who last ordered 3–17 weeks ago get “we miss you”. Max 50 a day, each person once a month.</small></div><label class="sw"><input type="checkbox" id="r_winback" onchange="setRule('winback',this.checked)"><span></span></label></div>
-        <div class="rule"><div class="t"><b>🛒 Cart reminder (free)</b><small>Someone fills a cart, then goes quiet for 3+ hours: the bot asks “Shall we finish your order?” with Continue / Clear buttons.</small></div><label class="sw"><input type="checkbox" id="r_cart_reminder" onchange="setRule('cart_reminder',this.checked)"><span></span></label></div>
-        <div class="msg" id="ruleMsg"></div>
-      </div>
-
-      <div class="card">
-        <h3>Import contacts</h3>
-        <p class="sub">Upload a CSV or a phone contacts file (.vcf), or paste numbers. They go into a separate “Imported” group and are not included in the automatic messages until they message the bot or order.</p>
-        <div class="row"><label>File</label><input type="file" id="impFile" accept=".csv,.vcf,.txt,text/csv,text/vcard" onchange="readImport(this.files[0])" style="font-size:.8rem;color:rgba(246,237,216,.7);max-width:100%"></div>
-        <div class="row" id="atRow" style="display:none"><label></label><label style="min-width:0;display:flex;gap:.5rem;align-items:center;cursor:pointer;color:rgba(246,237,216,.7)"><input type="checkbox" id="onlyAt" checked onchange="parseImport()"> Only names containing @ (your customers, not family)</label></div>
-        <div class="row" style="align-items:flex-start"><label>Or paste</label><textarea class="inp" id="impText" rows="3" placeholder="98765 43210, Ravi" oninput="pasteImport()" style="max-width:420px;resize:vertical"></textarea></div>
-        <div class="row"><button class="btn-main" id="impBtn" onclick="doImport()" disabled>Import</button><span id="impMsg" class="msg" style="margin:0">Nothing chosen yet.</span></div>
-      </div>
-
-      <div class="card">
-        <h3>Send now</h3>
-        <p class="sub">Send a template to a group right away. Pick a photo (or upload your own) to show it on top of the message. Use “Test to me” first: it goes to your own admin WhatsApp number.</p>
-        <div class="row"><label>Message</label>
-          <select class="sel" id="tpl" onchange="tplChange()">
-            <option value="orders_open">Orders are open</option>
-            <option value="new_number">Our new WhatsApp (for imported)</option>
-            <option value="last_call">Last call</option>
-            <option value="we_miss_you">We miss you</option>
-          </select></div>
-        <div class="row" id="rowDay"><label>Delivery day</label><input class="inp" id="day" placeholder="Sunday, 6 Dec"></div>
-        <div class="row" id="rowUntil"><label>Order before</label><input class="inp" id="until" placeholder="Saturday 9:00 PM"></div>
-        <div class="row" style="align-items:flex-start"><label>Photo</label>
-          <div class="ph-grid" id="phGrid"></div>
-          <input type="file" id="phFile" accept="image/*" hidden onchange="uploadPhoto(this.files[0])">
+        <h3>2. What to send?</h3>
+        <div class="chips" id="msgChips"></div>
+        <div id="rowText" style="margin-top:.8rem">
+          <textarea class="inp" id="text" rows="5" maxlength="600" placeholder="Type your message here… Telugu or English" style="width:100%;max-width:560px;resize:vertical;display:block"></textarea>
         </div>
-        <div class="preview" id="phPreview"><img id="phImg" alt=""></div>
-        <div class="row" id="phAutoRow" style="display:none"><label></label><button class="btn-sm" onclick="useForAuto()">Use this photo for automatic messages too</button> <span id="phAutoNote" style="font-size:.72rem;color:rgba(246,237,216,.45)"></span></div>
-        <div class="row"><label>Send to</label>
-          <select class="sel" id="seg" onchange="$('rowLimit').style.display = this.value==='imported' ? '' : 'none'">
-            <option value="all">Everyone reachable</option>
-            <option value="recent">Ordered in last 8 weeks</option>
-            <option value="lapsed">Lapsed (3+ weeks)</option>
-            <option value="never">Chatted, never ordered</option>
-            <option value="web">Website opt-ins</option>
-            <option value="imported">Imported, not yet messaged</option>
-            <option value="imported_done">Imported, already messaged</option>
-          </select></div>
-        <div class="row" id="rowLimit" style="display:none"><label>How many now</label><input class="inp" id="limit" type="number" value="50" min="1" max="250" style="max-width:110px"> <span style="font-size:.72rem;color:rgba(246,237,216,.45)">Start with 50. Meta allows about 250 new people a day.</span></div>
-        <div class="row"><label></label><label style="min-width:0;display:flex;gap:.5rem;align-items:center;color:rgba(246,237,216,.7);cursor:pointer"><input type="checkbox" id="inclStop"> Also include people who replied STOP</label></div>
-        <div class="row" style="margin-top:.4rem"><button class="btn-sm" onclick="send('test')">Test to me</button> <button class="btn-sm" onclick="send('count')">Count recipients</button> <button class="btn-main" id="goBtn" onclick="send('go')">Send</button></div>
+        <div class="row" id="rowDay" style="margin-top:.8rem"><label>Delivery day</label><input class="inp" id="day" placeholder="Sunday, 13 Dec"></div>
+        <div class="row" id="rowUntil"><label>Order before</label><input class="inp" id="until" placeholder="Saturday 9:00 PM"></div>
+        <p class="sub" id="msgPreview" style="margin:.6rem 0 0"></p>
+        <div style="margin-top:.9rem;font-size:.78rem;color:rgba(246,237,216,.5);margin-bottom:.4rem">Photo (optional)</div>
+        <div class="ph-grid" id="phGrid"></div>
+        <input type="file" id="phFile" accept="image/*" hidden onchange="uploadPhoto(this.files[0])">
+        <div class="preview" id="phPreview" style="margin-top:.8rem"><img id="phImg" alt=""></div>
+      </div>
+
+      <div class="card">
+        <h3>3. Send</h3>
+        <div class="row" style="margin-top:.6rem"><button class="btn-sm" onclick="send('test')">Test on my phone</button> <button class="btn-main" id="goBtn" onclick="send('go')">Send now</button></div>
         <div class="msg" id="sendMsg"></div>
       </div>
 
-      <div class="card">
-        <h3>Message templates (Meta review)</h3>
-        <p class="sub">Templates must be Approved before they can be sent outside 24 hours.</p>
-        <div id="tplList" style="margin-bottom:.8rem">Loading…</div>
-        <button class="btn-sm" onclick="submitTpl()">Submit missing templates to Meta</button>
-        <div class="msg" id="tplMsg"></div>
-      </div>
+      <details class="card"><summary>➕ Add phone numbers</summary>
+        <p class="sub">Upload a CSV or phone contacts file (.vcf), or paste numbers. They appear as “New numbers” above.</p>
+        <div class="row"><input type="file" id="impFile" accept=".csv,.vcf,.txt,text/csv,text/vcard" onchange="readImport(this.files[0])" style="font-size:.8rem;max-width:100%"></div>
+        <div class="row" id="atRow" style="display:none"><label style="min-width:0;display:flex;gap:.5rem;align-items:center"><input type="checkbox" id="onlyAt" checked onchange="parseImport()"> Only names containing @</label></div>
+        <div class="row"><textarea class="inp" id="impText" rows="3" placeholder="…or paste: 98765 43210, Ravi" oninput="pasteImport()" style="max-width:420px;resize:vertical"></textarea></div>
+        <div class="row"><button class="btn-main" id="impBtn" onclick="doImport()" disabled>Add</button><span id="impMsg" class="msg" style="margin:0"></span></div>
+      </details>
 
-      <div class="card">
-        <h3>Where is everything?</h3>
-        <p class="sub" style="margin:0;line-height:1.7">
-          <b>Marketing</b> (this page): groups, automatic messages, send now.<br>
-          <b>Chats</b>: read and reply to customers, hand a chat back to the bot.<br>
-          <b>Order windows</b>: open/close the week; the “announce” message follows it.<br>
-          <b>WhatsApp Channel</b> (free, unlimited followers): create in the WhatsApp app → Updates → + → New channel, then post the weekly menu with photos and share the link on Instagram.
-        </p>
-      </div>
+      <details class="card"><summary>⚙️ Settings (owner)</summary>
+        <div class="rule"><div class="t"><b>📣 Announce open orders</b><small>Sends “orders are open” when you open an order window (10 AM).</small></div><label class="sw"><input type="checkbox" id="r_weekly_open" onchange="setRule('weekly_open',this.checked)"><span></span></label></div>
+        <div class="rule"><div class="t"><b>⏰ Last call</b><small>Reminds recent customers before orders close.</small></div><label class="sw"><input type="checkbox" id="r_last_call" onchange="setRule('last_call',this.checked)"><span></span></label></div>
+        <div class="rule"><div class="t"><b>💌 Win-back</b><small>“We miss you” to customers who stopped ordering.</small></div><label class="sw"><input type="checkbox" id="r_winback" onchange="setRule('winback',this.checked)"><span></span></label></div>
+        <div class="rule"><div class="t"><b>🛒 Cart reminder (free)</b><small>Reminds someone who left items in the cart.</small></div><label class="sw"><input type="checkbox" id="r_cart_reminder" onchange="setRule('cart_reminder',this.checked)"><span></span></label></div>
+        <div class="msg" id="ruleMsg"></div>
+        <div class="row" style="margin-top:.8rem"><button class="btn-sm" onclick="useForAuto()">Use the selected photo for automatic messages</button> <span id="phAutoNote" style="font-size:.72rem;color:rgba(246,237,216,.45)"></span></div>
+        <div class="row"><label style="min-width:0;display:flex;gap:.5rem;align-items:center;cursor:pointer"><input type="checkbox" id="inclStop"> Also send to people who replied STOP (risk of number ban)</label></div>
+        <h3 style="margin-top:1rem">Meta approval</h3>
+        <div id="tplList" style="margin:.5rem 0">Loading…</div>
+        <button class="btn-sm" onclick="submitTpl()">Submit messages to Meta</button>
+        <div class="msg" id="tplMsg"></div>
+      </details>
     </div>
   </main>
 </div>
@@ -305,14 +278,27 @@ function adminLogout(){ AdminAPI.logout(); window.location.href='dashboard.html'
 const $ = (id) => document.getElementById(id);
 function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 let ov = null;
+const SEGS = [['all','Everyone'],['recent','Recent buyers'],['lapsed','Not ordered lately'],['never','Chatted, never ordered'],['imported','New numbers'],['imported_done','New numbers, sent before']];
+const MSGS = [['custom','✍️ Write my own'],['orders_open','📣 Orders open'],['last_call','⏰ Last call'],['new_number','📱 Our new number'],['we_miss_you','💌 We miss you']];
+const PREVIEW = { orders_open:'“Angadi orders are open for (day)! Order before (time): just reply hi.”', last_call:'“Last call! Orders for (day) close (time).”', new_number:'“Namaste, this is Angadi (you know us on 99499 50743). We now take orders here too… Reply hi.”', we_miss_you:'“Hi (name), we miss you at Angadi! Reply hi to order.”', custom:'People who messaged us today get it free, exactly as typed. Others get it in one paragraph (about ₹0.80 each).' };
+let seg = 'all', tpl = 'custom', counts = {};
+function drawChips(){
+  $('segChips').innerHTML = SEGS.map(([k,l]) => '<button type="button" class="chip'+(k===seg?' on':'')+'" onclick="pickSeg(\''+k+'\')">'+l+'<b>'+(counts[k] ?? '–')+'</b></button>').join('');
+  $('msgChips').innerHTML = MSGS.map(([k,l]) => '<button type="button" class="chip'+(k===tpl?' on':'')+'" onclick="pickMsg(\''+k+'\')">'+l+'</button>').join('');
+  $('rowLimit').style.display = seg === 'imported' ? '' : 'none';
+  const dated = tpl === 'orders_open' || tpl === 'last_call';
+  $('rowDay').style.display = $('rowUntil').style.display = dated ? '' : 'none';
+  $('rowText').style.display = tpl === 'custom' ? '' : 'none';
+  $('msgPreview').textContent = PREVIEW[tpl];
+}
+function pickSeg(k){ seg = k; drawChips(); }
+function pickMsg(k){ tpl = k; drawChips(); }
 async function load(){
   const r = await AdminAPI.call('marketing-overview', {});
-  if (!r || r.error) { $('ruleMsg').className='msg err'; $('ruleMsg').textContent = 'Could not load: ' + ((r && r.error) || 'error'); return; }
-  ov = r;
-  $('nAll').textContent = r.counts.all; $('nRecent').textContent = r.counts.recent; $('nLapsed').textContent = r.counts.lapsed;
-  $('nImp').textContent = r.counts.imported; $('nNever').textContent = r.counts.never; $('nWeb').textContent = r.counts.web;
+  if (!r || r.error) { $('sendMsg').className='msg err'; $('sendMsg').textContent = 'Could not load: ' + ((r && r.error) || 'error'); return; }
+  counts = r.counts; drawChips();
   ['weekly_open','last_call','winback','cart_reminder'].forEach(k => { $('r_'+k).checked = !!(r.rules[k] && r.rules[k].on); });
-  autoPhoto = r.photo || ''; $('phAutoNote').textContent = autoPhoto ? 'Automatic messages use a photo.' : 'Automatic messages: no photo.';
+  autoPhoto = r.photo || ''; $('phAutoNote').textContent = autoPhoto ? 'Automatic messages use a photo.' : '';
   if (r.window && !$('day').value) { $('day').value = r.window.day; $('until').value = r.window.until; }
   loadTpl();
 }
@@ -322,24 +308,29 @@ async function setRule(k, on){
   if (r && r.ok) { $('ruleMsg').className='msg ok'; $('ruleMsg').textContent = 'Saved.'; }
   else { $('ruleMsg').className='msg err'; $('ruleMsg').textContent = 'Failed: ' + ((r&&r.error)||'error'); $('r_'+k).checked = !on; }
 }
-function tplChange(){ const w = $('tpl').value === 'we_miss_you' || $('tpl').value === 'new_number'; $('rowDay').style.display = w ? 'none' : ''; $('rowUntil').style.display = w ? 'none' : ''; }
 async function send(mode){
-  const p = { template: $('tpl').value, day: $('day').value.trim(), until: $('until').value.trim(), segment: $('seg').value, includeStopped: $('inclStop').checked, image: photo, limit: Number($('limit').value) || 50 };
-  const m = $('sendMsg'); m.className='msg'; m.textContent='Working…';
-  if (mode === 'test') p.test = true;
-  if (mode === 'count') p.dryRun = true;
-  if (mode === 'go') {
+  const p = { template: tpl, text: $('text').value.trim(), day: $('day').value.trim(), until: $('until').value.trim(), segment: seg, includeStopped: $('inclStop').checked, image: photo, limit: Number($('limit').value) || 50 };
+  const m = $('sendMsg'); const say = (cls, t) => { m.className = 'msg ' + cls; m.textContent = t; };
+  if (tpl === 'custom' && !p.text) return say('err', 'Type your message first.');
+  say('', 'Working…'); $('goBtn').disabled = true;
+  try {
+    if (mode === 'test') {
+      const r = await AdminAPI.call('marketing-send', { ...p, test: true });
+      return r && r.ok ? say('ok', 'Test sent to the owner phone.') : say('err', 'Not sent: ' + ((r && r.error) || 'error'));
+    }
     const c = await AdminAPI.call('marketing-send', { ...p, dryRun: true });
-    if (!c || !c.ok) { m.className='msg err'; m.textContent = (c&&c.error)||'Failed'; return; }
-    if (!confirm('Send to ' + c.recipients + ' people? This cannot be undone.')) { m.textContent=''; return; }
-  }
-  const r = await AdminAPI.call('marketing-send', p);
-  if (r && r.ok) {
-    m.className='msg ok';
-    m.textContent = mode==='count' ? (r.recipients + ' people would receive this.') : ('Sent ' + r.sent + (r.failed ? ', failed ' + r.failed + (r.firstError ? ' — ' + r.firstError : '') : '') + '.');
-  } else { m.className='msg err'; m.textContent = 'Failed: ' + ((r&&(r.error))||'error'); }
+    if (!c || !c.ok) return say('err', (c && c.error) || 'Failed');
+    if (!c.recipients) return say('err', 'Nobody in this group yet.');
+    const paid = c.recipients - (c.free || 0);
+    if (!confirm('Send to ' + c.recipients + ' people?' + (c.free ? '\n' + c.free + ' free' : '') + (paid ? '\n' + paid + ' paid, about ₹' + Math.ceil(paid * 0.85) : '') + '\nThis cannot be undone.')) return say('', '');
+    say('', 'Sending… keep this page open.');
+    const r = await AdminAPI.call('marketing-send', p);
+    if (!r || !r.ok) return say('err', 'Failed: ' + ((r && r.error) || 'error'));
+    say(r.sent ? 'ok' : 'err', 'Sent ' + r.sent + (r.failed ? ', not sent ' + r.failed + (r.firstError ? ' — ' + r.firstError : '') : '') + '.');
+    load();
+  } finally { $('goBtn').disabled = false; }
 }
-const WANT = ['new_number','new_number_photo','orders_open','orders_open_photo','last_call','last_call_photo','we_miss_you','we_miss_you_photo','order_update','new_order_alert'];
+const WANT = ['custom_update','custom_update_photo','new_number','new_number_photo','orders_open','orders_open_photo','last_call','last_call_photo','we_miss_you','we_miss_you_photo','order_update','new_order_alert'];
 async function loadTpl(){
   const r = await AdminAPI.call('wa-templates', {});
   const list = (r && r.data) || [];
@@ -363,7 +354,6 @@ function drawPhotos(){
   $('phGrid').innerHTML = all.map(([u,l]) => '<button type="button" class="ph'+(u===photo?' on':'')+'" title="'+l+'" style="'+(u?'background-image:url('+u+')':'')+'" onclick="pickPhoto(\''+u+'\')">'+(u?'':l)+'</button>').join('')
     + '<button type="button" class="ph" onclick="$(\'phFile\').click()">📷<br>Upload</button>';
   $('phPreview').style.display = photo ? 'block' : 'none'; if (photo) $('phImg').src = photo;
-  $('phAutoRow').style.display = '';
 }
 function pickPhoto(u){ photo = u; drawPhotos(); }
 function compressImage(file, maxDim, quality){
@@ -442,7 +432,7 @@ async function doImport(){
   if (r && r.ok) { $('impMsg').className='msg ok'; $('impMsg').textContent = r.added + ' added, ' + r.already + ' already there' + (r.invalid ? ', ' + r.invalid + ' skipped (not a mobile number)' : '') + '.'; load(); }
   else { $('impMsg').className='msg err'; $('impMsg').textContent = (r && r.error) || 'Import failed'; $('impBtn').disabled = false; }
 }
-drawPhotos(); tplChange(); load();
+drawChips(); drawPhotos(); load();
 </script>
 </body>
 </html>

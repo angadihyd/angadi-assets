@@ -853,6 +853,9 @@ module.exports = async (req, res) => {
         { name: 'last_call', category: 'MARKETING', language: 'en', components: [{ type: 'BODY',
           text: 'Last call! Angadi orders for {{1}} close {{2}}. Reply hi to order now.\n\nReply STOP to stop these messages.',
           example: { body_text: [['Sunday, 13 Dec', 'Saturday 9 PM']] } }] },
+        { name: 'custom_update', category: 'MARKETING', language: 'en', components: [{ type: 'BODY',
+          text: 'Hi {{1}}, here is a message from Angadi, village-fresh meat delivered in Hyderabad:\n\n{{2}}\n\nReply hi to order. Reply STOP to stop these messages.',
+          example: { body_text: [['Ravi', 'Fresh country chicken is available this Sunday. Order before Saturday 9 PM.']] } }] },
         { name: 'new_number', category: 'MARKETING', language: 'en', components: [{ type: 'BODY',
           text: 'Namaste {{1}}, this is Angadi (you know us on 99499 50743). We now take orders here too: free-range local goats, handpicked from our own farmers, cut fresh on delivery day.\n\nReply hi to see the menu. Reply STOP to stop these messages.',
           example: { body_text: [['Ravi']] } }] },
@@ -964,15 +967,24 @@ module.exports = async (req, res) => {
       const menv = { ...process.env, SUPABASE_URL: env.SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY: env.SUPABASE_SERVICE_ROLE_KEY };
       if (!menv.META_ACCESS_TOKEN || !menv.META_PHONE_NUMBER_ID) { res.status(500).json({ error: 'WhatsApp not configured' }); return; }
       const tpl = String(payload.template || '');
-      if (!['orders_open', 'last_call', 'we_miss_you', 'new_number'].includes(tpl)) { res.status(400).json({ error: 'bad template' }); return; }
+      if (!['orders_open', 'last_call', 'we_miss_you', 'new_number', 'custom'].includes(tpl)) { res.status(400).json({ error: 'bad template' }); return; }
       const day = String(payload.day || '').slice(0, 40), until = String(payload.until || '').slice(0, 40);
-      const byName = tpl === 'we_miss_you' || tpl === 'new_number';
+      const custom = tpl === 'custom';
+      const text = String(payload.text || '').trim().slice(0, 600);
+      if (custom && !text) { res.status(400).json({ error: 'Type your message first' }); return; }
+      const byName = custom || tpl === 'we_miss_you' || tpl === 'new_number';
       if (!byName && (!day || !until)) { res.status(400).json({ error: 'day and until required' }); return; }
       const params = (x) => byName ? [x.name] : [day, until];
       const image = /^https:\/\/[^\s]+$/.test(String(payload.image || '')) ? String(payload.image) : '';
       if (payload.test) {
         const to = String(process.env.ADMIN_WHATSAPP_NUMBER || '').replace(/\D/g, '');
-        const r = await M.sendTemplate(menv, to, tpl, params({ name: 'Test' }), image);
+        let me = { wa: to, name: 'Test' };
+        if (custom) {
+          const mr = await rest(env, `wa_customers?wa_id=eq.${to}&select=last_inbound_at&limit=1`);
+          const row = (mr.ok ? await mr.json() : [])[0];
+          if (row && row.last_inbound_at) me.lastInbound = Date.parse(row.last_inbound_at);
+        }
+        const r = custom ? await M.sendCustom(menv, me, text, image) : await M.sendTemplate(menv, to, tpl, params(me), image);
         res.status(r.ok ? 200 : 502).json(r.ok ? { ok: true, sent: 1 } : { ok: false, error: r.err });
         return;
       }
@@ -982,9 +994,9 @@ module.exports = async (req, res) => {
       // Imported contacts go in small batches (Meta limits new numbers).
       const isImport = segName === 'imported';
       if (isImport) list = list.slice(0, Math.min(250, Math.max(1, Number(payload.limit) || 50)));
-      if (payload.dryRun) { res.status(200).json({ ok: true, recipients: list.length }); return; }
-      const out = await M.blast(menv, list, tpl, params, 400, image,
-        isImport ? (x) => M.markPerson(menv, x.wa, { invited_at: new Date().toISOString() }) : undefined);
+      if (payload.dryRun) { res.status(200).json({ ok: true, recipients: list.length, free: custom ? list.filter((x) => M.inDay(x)).length : 0 }); return; }
+      const mark = isImport ? (x) => M.markPerson(menv, x.wa, { invited_at: new Date().toISOString() }) : undefined;
+      const out = custom ? await M.blastCustom(menv, list, text, image, mark) : await M.blast(menv, list, tpl, params, 400, image, mark);
       res.status(200).json({ ok: true, ...out });
       return;
     }

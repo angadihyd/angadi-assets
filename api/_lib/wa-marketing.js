@@ -76,7 +76,7 @@ async function loadAudience(env, opts = {}) {
     const x = get(p10);
     if (c.source === 'import' && !c.last_inbound_at) { x.imported = true; x.invitedAt = c.invited_at || null; }
     else x.chat = true;
-    x.name = x.name || c.name || ''; if (c.opted_out) x.out = true; if (c.winback_at) x.winbackAt = Date.parse(c.winback_at);
+    x.name = x.name || c.name || ''; if (c.opted_out) x.out = true; if (c.last_inbound_at) x.lastInbound = Date.parse(c.last_inbound_at); if (c.winback_at) x.winbackAt = Date.parse(c.winback_at);
   }
   for (const o of orders) {
     const cu = o.customer || {};
@@ -122,7 +122,7 @@ function fmtUntil(ms) {
 
 // With a photo, the "<name>_photo" template (image header) is used.
 async function sendTemplate(env, to, name, params, image) {
-  const components = [{ type: 'body', parameters: params.map((t) => ({ type: 'text', text: String(t || '').slice(0, 60) || 'there' })) }];
+  const components = [{ type: 'body', parameters: params.map((t) => ({ type: 'text', text: String(t || '').replace(/\s+/g, ' ').trim().slice(0, 600) || 'there' })) }];
   if (image) { name += '_photo'; components.unshift({ type: 'header', parameters: [{ type: 'image', image: { link: image } }] }); }
   const r = await fetch(`${GRAPH}/${env.META_PHONE_NUMBER_ID}/messages`, {
     method: 'POST',
@@ -160,6 +160,32 @@ async function importContacts(env, rows) {
     added += (await res.json()).length;
   }
   return { added, already: body.length - added, invalid };
+}
+
+// Your own message. People who wrote to the bot in the last 24 hours get it
+// exactly as typed, free. Everyone else gets it inside the approved
+// "custom_update" template (one line, paid).
+const inDay = (x, now = Date.now()) => !!x.lastInbound && now - x.lastInbound < 23.5 * 3600000;
+async function sendCustom(env, x, text, image) {
+  if (!inDay(x)) return sendTemplate(env, x.wa, 'custom_update', [x.name, text.replace(/\s*\n+\s*/g, ' • ')], image);
+  const r = await fetch(`${GRAPH}/${env.META_PHONE_NUMBER_ID}/messages`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env.META_ACCESS_TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messaging_product: 'whatsapp', to: x.wa,
+      ...(image ? { type: 'image', image: { link: image, caption: text } } : { type: 'text', text: { body: text } }) }),
+  });
+  return r.ok ? { ok: true } : { ok: false, err: (await r.text()).slice(0, 300) };
+}
+async function blastCustom(env, list, text, image, onSent) {
+  let sent = 0, failed = 0, firstError = null, templateFails = 0, templateOk = 0;
+  for (const x of list.slice(0, 400)) {
+    const free = inDay(x);
+    if (!free && templateFails >= 3 && !templateOk) { failed++; continue; } // template not ready
+    const r = await sendCustom(env, x, text, image);
+    if (r.ok) { sent++; if (!free) templateOk++; if (onSent) await onSent(x); }
+    else { failed++; if (!free) templateFails++; firstError = firstError || r.err; }
+  }
+  return { sent, failed, firstError };
 }
 
 // Sends one template to a list; stops early if Meta rejects the first few
@@ -240,4 +266,4 @@ async function runMarketing(env, now = Date.now(), force = {}) {
   return out;
 }
 
-module.exports = { markPerson, importContacts, getSettings, saveSettings, loadAudience, segments, blast, sendTemplate, runMarketing, fmtDay, fmtUntil, currentWindow, cartReminders };
+module.exports = { inDay, sendCustom, blastCustom, markPerson, importContacts, getSettings, saveSettings, loadAudience, segments, blast, sendTemplate, runMarketing, fmtDay, fmtUntil, currentWindow, cartReminders };
