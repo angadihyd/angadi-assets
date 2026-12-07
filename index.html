@@ -988,6 +988,36 @@ section{padding:6rem 4rem;}
   display:flex;align-items:center;gap:0.25rem;
 }
 
+#reviewsSection{padding:2rem clamp(1.2rem,5vw,4rem) 1.5rem;}
+.chat-track{
+  display:flex;gap:1rem;align-items:stretch;
+  margin-top:1.2rem;padding-bottom:0.8rem;
+  overflow-x:auto;scroll-snap-type:x mandatory;
+  scrollbar-width:thin;
+}
+.chat-card{
+  flex:0 0 min(300px,80vw);height:340px;
+  display:flex;flex-direction:column;justify-content:safe center;
+  position:relative;overflow:hidden;
+  padding:0;border:1px solid var(--border);border-radius:16px;
+  background:var(--ink-3);cursor:zoom-in;scroll-snap-align:start;
+}
+.chat-card img{display:block;width:100%;height:auto;flex-shrink:0;}
+.chat-card.tall::after{
+  content:'Tap to read more';
+  position:absolute;left:0;right:0;bottom:0;padding:3rem 0 0.8rem;
+  background:linear-gradient(transparent,rgba(10,8,6,0.95) 65%);
+  color:#F6EDD8;font-size:0.8rem;font-weight:600;
+}
+.chat-hint{margin-top:0.6rem;font-size:0.8rem;opacity:0.6;}
+#reviewsTrack:empty{display:none;}
+.chat-zoom{
+  margin:auto;padding:0;border:0;background:transparent;
+  width:min(440px,94vw);max-height:90vh;border-radius:14px;overflow:auto;
+}
+.chat-zoom::backdrop{background:rgba(0,0,0,0.88);}
+.chat-zoom img{display:block;width:100%;height:auto;}
+
 /* ── CTA BANNER ── */
 .cta-section{
   background:linear-gradient(135deg,var(--clay-d) 0%,#3A1508 50%,var(--ink) 100%);
@@ -1461,6 +1491,41 @@ footer{
   </div>
 </div>
 
+<!-- TESTIMONIALS — real WhatsApp chats with names and numbers removed (customers
+     asked not to be named). Text reviews approved in admin appear below them. -->
+<section class="reviews-section" id="reviewsSection">
+  <div class="section-eyebrow">Reviews</div>
+  <h2 class="section-title">What <em>Families</em> Say</h2>
+  <div class="chat-track" id="chatTrack">
+    <button type="button" class="chat-card tall"><img src="/review-chats/chat-01.webp" width="560" height="1228" loading="lazy" alt="WhatsApp feedback from an Angadi customer"></button>
+    <button type="button" class="chat-card tall"><img src="/review-chats/chat-02.webp" width="580" height="923" loading="lazy" alt="WhatsApp feedback from an Angadi customer"></button>
+    <button type="button" class="chat-card"><img src="/review-chats/chat-03.webp" width="591" height="595" loading="lazy" alt="WhatsApp feedback from an Angadi customer"></button>
+    <button type="button" class="chat-card"><img src="/review-chats/chat-04.webp" width="591" height="485" loading="lazy" alt="WhatsApp feedback from an Angadi customer"></button>
+    <button type="button" class="chat-card"><img src="/review-chats/chat-05.webp" width="640" height="308" loading="lazy" alt="WhatsApp feedback from an Angadi customer"></button>
+    <button type="button" class="chat-card"><img src="/review-chats/chat-07.webp" width="640" height="288" loading="lazy" alt="WhatsApp feedback from an Angadi customer"></button>
+    <button type="button" class="chat-card"><img src="/review-chats/chat-08.webp" width="640" height="273" loading="lazy" alt="WhatsApp feedback from an Angadi customer"></button>
+    <button type="button" class="chat-card"><img src="/review-chats/chat-10.webp" width="640" height="693" loading="lazy" alt="WhatsApp feedback from an Angadi customer"></button>
+    <button type="button" class="chat-card"><img src="/review-chats/chat-11.webp" width="591" height="397" loading="lazy" alt="WhatsApp feedback from an Angadi customer"></button>
+    <button type="button" class="chat-card"><img src="/review-chats/chat-12.webp" width="640" height="251" loading="lazy" alt="WhatsApp feedback from an Angadi customer"></button>
+    <button type="button" class="chat-card"><img src="/review-chats/chat-13.webp" width="640" height="312" loading="lazy" alt="WhatsApp feedback from an Angadi customer"></button>
+    <button type="button" class="chat-card"><img src="/review-chats/chat-14.webp" width="640" height="390" loading="lazy" alt="WhatsApp feedback from an Angadi customer"></button>
+    <button type="button" class="chat-card"><img src="/review-chats/chat-15.webp" width="640" height="242" loading="lazy" alt="WhatsApp feedback from an Angadi customer"></button>
+  </div>
+  <p class="chat-hint">Real WhatsApp messages from customers. Swipe for more, tap to enlarge.</p>
+  <dialog class="chat-zoom" id="chatZoom"><img alt="WhatsApp feedback from an Angadi customer"></dialog>
+  <script>
+  (function(){
+    var d=document.getElementById('chatZoom');
+    document.getElementById('chatTrack').addEventListener('click',function(e){
+      var c=e.target.closest('.chat-card'); if(!c||!d.showModal) return;
+      d.querySelector('img').src=c.querySelector('img').src; d.showModal(); d.scrollTop=0;
+    });
+    d.addEventListener('click',function(){d.close();});
+  })();
+  </script>
+  <div class="reviews-track" id="reviewsTrack"></div>
+</section>
+
 <!-- PRODUCTS -->
 <!-- PERMANENT BANNER (admin-controlled, always-on) -->
 <div id="permanentBanner" style="display:none;"></div>
@@ -1663,14 +1728,6 @@ window.addEventListener('message',function(e){var d=e&&e.data||{};if(d.ang==='h'
       <p class="step-desc">Insulated packaging, temperature-monitored delivery. Fresh at your door within the promised window.</p>
     </div>
   </div>
-</section>
-
-<!-- TESTIMONIALS — real customer reviews, loaded from the reviews table.
-     Section stays hidden until at least one approved review exists. -->
-<section class="reviews-section" id="reviewsSection" style="display:none;">
-  <div class="section-eyebrow">Reviews</div>
-  <h2 class="section-title">What <em>Families</em> Say</h2>
-  <div class="reviews-track" id="reviewsTrack"></div>
 </section>
 
 <!-- CTA -->
