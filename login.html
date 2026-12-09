@@ -377,9 +377,8 @@ const PW_EYE_OFF='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" st
 function togglePw(id,btn){const i=document.getElementById(id);i.type=i.type==='password'?'text':'password';btn.innerHTML=i.type==='password'?PW_EYE:PW_EYE_OFF;}
 // ── Login with WhatsApp ──
 const WA_BOT='916309250743';
-// Testing switch: the button stays hidden for customers until it is proven live.
-// Open login.html?wa_test=1 to see it. To launch for everyone, set WA_LIVE=true.
-const WA_LIVE=false;
+// Launch switch: set WA_LIVE=false to hide the button again (login.html?wa_test=1 still shows it).
+const WA_LIVE=true;
 if(WA_LIVE||new URLSearchParams(window.location.search).get('wa_test')==='1')document.getElementById('waAuth').style.display='block';
 function loginWithWhatsApp(){
   const r=getRedirect().replace('.html','').replace('my-orders','orders').replace('my-profile','profile');

@@ -1491,6 +1491,24 @@ module.exports = async (req, res) => {
       : (msg.type === 'interactive' ? `[tapped] ${msg.interactive?.list_reply?.title || msg.interactive?.button_reply?.title || ''}` : msg.type === 'button' ? `[tapped] ${msg.button?.text || ''}` : `[${msg.type}]`);
     userInput.profileName = String(value?.contacts?.[0]?.profile?.name || '').slice(0, 60);
 
+    // "Login with WhatsApp" from the website: reply with a one-time login link.
+    // Fast path: skips the ordering-flow reads, and builds the link while the
+    // duplicate check runs. Works even if the chat is handed off to a human.
+    if (userInput.kind === 'text' && waLogin.isLoginRequest(userInput.value)) {
+      const [claimed, loginText] = await Promise.all([
+        claimMessage(env, msg.id),
+        waLogin.prepareLogin(env, from, userInput.value, userInput.profileName),
+      ]);
+      if (!claimed) { res.status(200).json({ ok: true, duplicate: true }); return; }
+      track(logMessage(env, from, 'in', 'customer', msg.type, inText));
+      track(sbUpsert(env, '/rest/v1/wa_customers', [{ wa_id: from, last_inbound_at: new Date().toISOString() }]));
+      await sendMessage(env, from, { type: 'text', text: { body: loginText, preview_url: false } }, { noLog: true });
+      track(logMessage(env, from, 'out', 'bot', 'text', '[login link sent]'));
+      await Promise.all(bgJobs.splice(0));
+      res.status(200).json({ ok: true });
+      return;
+    }
+
     // One round of parallel reads instead of five in a row.
     const [claimed, state, customer, win] = await Promise.all([
       claimMessage(env, msg.id), getState(env, from), getCustomer(env, from), getOpenWindow(env),
@@ -1503,16 +1521,6 @@ module.exports = async (req, res) => {
     }
     track(logMessage(env, from, 'in', 'customer', msg.type, inText));
     track(sbUpsert(env, '/rest/v1/wa_customers', [{ wa_id: from, last_inbound_at: new Date().toISOString() }]));
-    // "Login with WhatsApp" from the website: reply with a one-time login link.
-    // Handled before the ordering flow and works even if the chat is handed off.
-    if (userInput.kind === 'text' && waLogin.isLoginRequest(userInput.value)) {
-      await waLogin.handleLogin(env, from, userInput.value, userInput.profileName, (body) => {
-        track(logMessage(env, from, 'out', 'bot', 'text', '[login link sent]'));
-        return sendMessage(env, from, { type: 'text', text: { body, preview_url: false } }, { noLog: true });
-      });
-      res.status(200).json({ ok: true });
-      return;
-    }
     state.pre = { customer, win };
     await routeMessage(env, from, userInput, state);
   } catch (e) {

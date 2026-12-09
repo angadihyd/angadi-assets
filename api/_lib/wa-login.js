@@ -38,13 +38,12 @@ function placeholderEmail(env, phone10) {
   return `wa-${h}@wa.angadi.farm`;
 }
 
-// send(text) delivers a WhatsApp text without writing it to the chat
-// history (the link is a login credential).
-async function handleLogin(env, from, text, profileName, send) {
+// Returns the WhatsApp text to send back. The caller sends it without
+// writing it to the chat history (the link is a login credential).
+async function prepareLogin(env, from, text, profileName) {
   const phone10 = String(from || '').replace(/\D/g, '').slice(-10);
   if (!/^[6-9]\d{9}$/.test(phone10) || !String(from).startsWith('91')) {
-    await send('Login with WhatsApp works for Indian mobile numbers only.');
-    return;
+    return 'Login with WhatsApp works for Indian mobile numbers only.';
   }
   const m = String(text).match(/^\s*login\b\s*([a-z]*)/i);
   const redirect = REDIRECTS[(m && m[1] || '').toLowerCase()] || 'shop.html';
@@ -68,12 +67,11 @@ async function handleLogin(env, from, text, profileName, send) {
   const token = props.hashed_token;
   if (!r.ok || !token) {
     console.error('WA login link failed', r.status, JSON.stringify(j).slice(0, 300));
-    await send('Sorry, we could not log you in just now. Please try again in a minute, or type *talk* to reach us.');
-    return;
+    return 'Sorry, we could not log you in just now. Please try again in a minute, or type *talk* to reach us.';
   }
   const type = ['magiclink', 'signup', 'email'].includes(props.verification_type) ? props.verification_type : 'magiclink';
   const link = `${SITE}/login.html?wa=${encodeURIComponent(token)}&t=${type}&redirect=${encodeURIComponent(redirect)}`;
-  await send(`Tap this link to log in to Angadi:\n\n${link}\n\nIt works once and expires in an hour. If you did not ask for this, just ignore it.`);
+  return (`Tap this link to log in to Angadi:\n\n${link}\n\nIt works once and expires in an hour. If you did not ask for this, just ignore it.`);
 }
 
-module.exports = { isLoginRequest, handleLogin, placeholderEmail };
+module.exports = { isLoginRequest, prepareLogin, placeholderEmail };
