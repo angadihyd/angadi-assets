@@ -191,6 +191,20 @@ body{font-family:'DM Sans',sans-serif;background:radial-gradient(ellipse 120% 60
         <div class="auth-mode-tab" id="tabSignup" onclick="switchAuthMode('signup')">Create Account</div>
       </div>
 
+      <!-- Login with WhatsApp: customer sends us a message, the bot replies with a one-time link.
+           WhatsApp tells us the sender's number, so the number is verified. -->
+      <div id="waAuth" style="margin-bottom:1.2rem;display:none;">
+        <a href="#" id="waBtn" onclick="loginWithWhatsApp();return false;" style="display:flex;width:100%;background:#25D366;color:#073b1b;text-decoration:none;padding:0.85rem;border-radius:12px;font-size:0.92rem;font-weight:700;align-items:center;justify-content:center;gap:0.6rem;font-family:'DM Sans',sans-serif;">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.04 2a9.93 9.93 0 0 0-8.5 15.07L2 22l5.07-1.5A9.94 9.94 0 1 0 12.04 2zm5.8 14.1c-.25.7-1.45 1.33-2 1.4-.52.07-1.17.1-1.88-.12-.43-.14-.98-.32-1.69-.62-2.97-1.28-4.9-4.27-5.05-4.47-.15-.2-1.2-1.6-1.2-3.05 0-1.45.76-2.16 1.03-2.46.27-.3.6-.37.8-.37h.57c.18 0 .43-.07.67.52.25.6.85 2.07.92 2.22.08.15.13.32.03.52-.1.2-.15.32-.3.5-.15.17-.32.38-.45.51-.15.15-.3.3-.13.6.18.3.77 1.27 1.65 2.05 1.13 1 2.08 1.32 2.38 1.47.3.15.47.12.65-.07.17-.2.75-.87.95-1.17.2-.3.4-.25.67-.15.28.1 1.75.83 2.05.98.3.15.5.22.57.35.08.12.08.72-.17 1.42z"/></svg>
+          Continue with WhatsApp
+        </a>
+        <div class="auth-status" id="wa-status" style="margin-top:.7rem;margin-bottom:0;"></div>
+        <div style="display:flex;align-items:center;gap:0.8rem;margin:1.2rem 0 0;">
+          <div style="flex:1;height:1px;background:var(--border);"></div>
+          <span style="font-size:0.72rem;color:rgba(246,237,216,0.35);">or</span>
+          <div style="flex:1;height:1px;background:var(--border);"></div>
+        </div>
+      </div>
       <!-- One-tap sign-in. Shown only when the provider is actually enabled on
            the backend, so it can never appear as a button that does nothing. -->
       <div id="socialAuth" style="display:none;">
@@ -361,6 +375,37 @@ function setLoading(btnId,loading,label){const btn=document.getElementById(btnId
 const PW_EYE='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/></svg>';
 const PW_EYE_OFF='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/><line x1="4" y1="4" x2="20" y2="20"/></svg>';
 function togglePw(id,btn){const i=document.getElementById(id);i.type=i.type==='password'?'text':'password';btn.innerHTML=i.type==='password'?PW_EYE:PW_EYE_OFF;}
+// ── Login with WhatsApp ──
+const WA_BOT='916309250743';
+// Testing switch: the button stays hidden for customers until it is proven live.
+// Open login.html?wa_test=1 to see it. To launch for everyone, set WA_LIVE=true.
+const WA_LIVE=false;
+if(WA_LIVE||new URLSearchParams(window.location.search).get('wa_test')==='1')document.getElementById('waAuth').style.display='block';
+function loginWithWhatsApp(){
+  const r=getRedirect().replace('.html','').replace('my-orders','orders').replace('my-profile','profile');
+  const key=['checkout','cart','orders','profile','shop'].includes(r)?r:'shop';
+  window.gaTrack&&gaTrack('login_start',{method:'whatsapp'});
+  window.open('https://wa.me/'+WA_BOT+'?text='+encodeURIComponent('LOGIN '+key),'_blank');
+  setStatus('wa-status','success','Press Send in WhatsApp. We will reply with a link. Tap it to finish logging in.');
+}
+// Back from the link the bot sent: swap the one-time token for a session.
+(async function finishWhatsAppLogin(){
+  const q=new URLSearchParams(window.location.search),tok=q.get('wa');
+  if(!tok)return;
+  showCustomerLogin();
+  history.replaceState(null,'',window.location.pathname+'?redirect='+encodeURIComponent(q.get('redirect')||'shop.html'));
+  const type=['magiclink','signup','email'].includes(q.get('t'))?q.get('t'):'magiclink';
+  setStatus('wa-status','success','Logging you in…');
+  if(!sb){setStatus('wa-status','error','Can\u2019t reach our sign-in service right now. Please try again.');return;}
+  const{data,error}=await sb.auth.verifyOtp({token_hash:tok,type});
+  if(error||!data||!data.user){setStatus('wa-status','error','This login link has expired or was already used. Tap Continue with WhatsApp to get a new one.');return;}
+  const u=data.user,meta=u.user_metadata||{},phone=meta.phone||'',name=meta.name||'';
+  window.gaTrack&&gaTrack('login',{method:'whatsapp'});
+  logLogin(u.id,name,'',phone,'whatsapp');
+  if(!name){document.getElementById('profilePhoneChip').innerHTML='\u2713 Verified on WhatsApp: <strong>'+phone+'</strong>';saveLocalUser({id:u.id,phone,email:''});showView('profile');return;}
+  try{await sb.from('profiles').upsert({id:u.id,name,phone});}catch(e){}
+  saveLocalUser({id:u.id,name,phone,email:''});showSuccessView(name);
+})();
 // Only ever redirect to a page on this site — `redirect` comes from the URL, so
 // accepting it as-is let a crafted link bounce a just-signed-in user offsite.
 const ALLOWED_REDIRECTS=['shop.html','cart.html','checkout.html','my-orders.html','my-profile.html','index.html'];
@@ -478,7 +523,7 @@ document.getElementById('profileForm').addEventListener('submit',async(e)=>{
   [{id:'pName',errId:'pNameErr',test:v=>v.length>=2,val:name}].forEach(c=>{const el=document.getElementById(c.id),err=document.getElementById(c.errId);if(!c.test(c.val)){el.classList.add('error');err.classList.add('visible');ok=false;}else{el.classList.remove('error');err.classList.remove('visible');}});
   if(!ok)return;
   setLoading('profileBtn',true);
-  if(sb){try{const{data:{user}}=await sb.auth.getUser();if(user?.id){await sb.auth.updateUser({data:{name}});await sb.from('profiles').upsert({id:user.id,name,phone:user.phone?'+'+user.phone:''});saveLocalUser({id:user.id,phone:user.phone?'+'+user.phone:'',email:''});if(flat&&area)await sb.from('addresses').upsert({user_id:user.id,flat,area,pincode,city:'Hyderabad',is_default:true});logLogin(user.id,name,'',user.phone||'','phone');}}catch(ex){}}
+  if(sb){try{const{data:{user}}=await sb.auth.getUser();if(user?.id){await sb.auth.updateUser({data:{name}});await sb.from('profiles').upsert({id:user.id,name,phone:user.phone?'+'+user.phone:(user.user_metadata?.phone||'')});saveLocalUser({id:user.id,phone:user.phone?'+'+user.phone:(user.user_metadata?.phone||''),email:''});if(flat&&area)await sb.from('addresses').upsert({user_id:user.id,flat,area,pincode,city:'Hyderabad',is_default:true});logLogin(user.id,name,'',user.phone||'','phone');}}catch(ex){}}
   saveLocalUser({name,address:{flat,area,pincode,city:'Hyderabad'}});setLoading('profileBtn',false,'Save & Continue →');window.gaTrack&&gaTrack('sign_up',{method:'phone'});showSuccessView(name);
 });
 function showSuccessView(name){showView('success');const redirect=getRedirect();document.getElementById('redirectMsg').textContent='Taking you to '+(redirect.includes('checkout')?'checkout':redirect.includes('cart')?'your cart':'the shop')+'…';setTimeout(()=>{window.location.href=redirect;},700);}

@@ -1074,7 +1074,7 @@ async function placeOrder(){
       const sUser = data && data.session && data.session.user;
       if (sUser) {
         order.customer.user_id = sUser.id;
-        if (!order.customer.email && sUser.email) order.customer.email = sUser.email;
+        if (!order.customer.email && sUser.email && !/@wa\.angadi\.farm$/i.test(sUser.email)) order.customer.email = sUser.email;
         const metaPhone = sUser.user_metadata && sUser.user_metadata.phone;
         if (!metaPhone && order.customer.phone) {
           try { await supabaseClient.auth.updateUser({ data: { phone: order.customer.phone } }); } catch(e){}
@@ -1343,7 +1343,7 @@ async function loadAccountProfile() {
     const u = sess && sess.session && sess.session.user;
     if (!u) return;
     const stored = JSON.parse(localStorage.getItem('angadi_user') || '{}');
-    const merged = { ...stored, id: u.id, email: u.email || stored.email, loggedIn: true };
+    const merged = { ...stored, id: u.id, email: (u.email && !/@wa\.angadi\.farm$/i.test(u.email)) ? u.email : stored.email, loggedIn: true };
 
     const { data: prof } = await supabaseClient
       .from('profiles').select('name,phone').eq('id', u.id).maybeSingle();

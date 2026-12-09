@@ -44,6 +44,7 @@ const { findUnpaidDues, duesMessage } = require('./_lib/cod-dues');
 const handleRazorpayPaymentLink = require('./_lib/wa-payment-webhook');
 const { checkPaymentLink } = handleRazorpayPaymentLink;
 const { t } = require('./_lib/wa-i18n');
+const waLogin = require('./_lib/wa-login');
 
 const COD_LIMIT = 5000; // ₹ — matches the website's COD limit
 const RESTART_WORDS = ['hi', 'hello', 'hey', 'menu', 'order', 'start'];
@@ -1502,6 +1503,16 @@ module.exports = async (req, res) => {
     }
     track(logMessage(env, from, 'in', 'customer', msg.type, inText));
     track(sbUpsert(env, '/rest/v1/wa_customers', [{ wa_id: from, last_inbound_at: new Date().toISOString() }]));
+    // "Login with WhatsApp" from the website: reply with a one-time login link.
+    // Handled before the ordering flow and works even if the chat is handed off.
+    if (userInput.kind === 'text' && waLogin.isLoginRequest(userInput.value)) {
+      await waLogin.handleLogin(env, from, userInput.value, userInput.profileName, (body) => {
+        track(logMessage(env, from, 'out', 'bot', 'text', '[login link sent]'));
+        return sendMessage(env, from, { type: 'text', text: { body, preview_url: false } }, { noLog: true });
+      });
+      res.status(200).json({ ok: true });
+      return;
+    }
     state.pre = { customer, win };
     await routeMessage(env, from, userInput, state);
   } catch (e) {
