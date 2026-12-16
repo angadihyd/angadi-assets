@@ -422,7 +422,7 @@ function orderAddress(ctx) {
     flat: ctx.address || '',
     area: ctx.area?.name || '',
     city: 'Hyderabad',
-    ...(ctx.geo ? { lat: ctx.geo.lat, lng: ctx.geo.lng } : {}),
+    ...(ctx.geo ? { lat: ctx.geo.lat, lng: ctx.geo.lng } : { unpinned: true }),
   };
 }
 function orderCustomer(ctx, to) {
@@ -458,7 +458,7 @@ async function setLang(env, waId, lang) {
 async function alertAdminNewOrder(env, orderId, ctx, how) {
   if (!env.ADMIN_WHATSAPP_NUMBER) return;
   const text = `🆕 *New WhatsApp order* ${orderId}\n${cartLines(ctx.cart)}\n*Total: ${rupees(ctx.total)}* · ${how}\n👤 ${ctx.name}\n📍 ${addressLine(ctx)}`
-    + (ctx.slot ? `\n🕒 ${ctx.slot}` : '') + (ctx.geo ? `\n🗺 https://maps.google.com/?q=${ctx.geo.lat},${ctx.geo.lng}` : '');
+    + (ctx.slot ? `\n🕒 ${ctx.slot}` : '') + (ctx.geo ? `\n🗺 https://maps.google.com/?q=${ctx.geo.lat},${ctx.geo.lng}` : '\n⚠️ NO MAP PIN — call the customer before delivery');
   const r = await sendMessage(env, env.ADMIN_WHATSAPP_NUMBER, { type: 'text', text: { body: text } }, { noLog: true });
   if (!r.ok) await sendOwnerTemplate(env, 'new_order_alert', [orderId, rupees(ctx.total), ctx.area?.name || '']);
 }
@@ -1367,7 +1367,16 @@ async function routeMessage(env, from, userInput, state) {
       return;
     }
     if (userInput.kind === 'text' && userInput.value.trim().length >= 5) {
-      return askSlot(env, from, { ...ctx, address: userInput.value.trim().slice(0, 300) });
+      const typed = userInput.value.trim().slice(0, 300);
+      // A typed address alone is how riders end up at the wrong house: ask for the
+      // map pin once more. If they type again instead, accept it, but the order is
+      // flagged "no pin" so the packing sheet shows it and we call before dispatch.
+      if (!ctx.pinAsked) {
+        await sendText(env, from, t(lang, 'loc_need_pin'));
+        await saveState(env, from, 'awaiting_location', { ...ctx, pinAsked: true, address: typed });
+        return;
+      }
+      return askSlot(env, from, { ...ctx, address: typed });
     }
     await sendText(env, from, t(lang, 'loc_retry'));
     return;
