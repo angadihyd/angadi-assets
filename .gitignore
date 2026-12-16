@@ -9,3 +9,8 @@
 .DS_Store
 
 node_modules/
+
+# Customer order data — never commit
+order-sheets/*.csv
+order-sheets/*.xlsx
+!order-sheets/example.csv

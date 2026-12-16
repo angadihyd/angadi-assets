@@ -21,3 +21,6 @@ ux ui design/*
 # WhatsApp bot: api/whatsapp-webhook.js is deployed. The Razorpay payment-link
 # webhook lives in api/_lib/ and is reached through a vercel.json rewrite, so the
 # deployment stays within the Hobby plan limit of 12 serverless functions.
+
+# Order sheet tool and customer data — never deploy
+order-sheets

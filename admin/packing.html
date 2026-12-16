@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="manifest" href="manifest-admin.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Packing &amp; Delivery Sheet — Angadi Admin</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+:root{--clay:#C4622D;--clay-l:#E8956A;--gold:#D4A017;--cream:#F6EDD8;--border:rgba(196,98,45,0.2);--green:#4CAF50;--wa:#25D366;--red:#E57373;--amber:#FFB74D;}
+body{font-family:'DM Sans',sans-serif;background:linear-gradient(160deg,#080503,#1a0c04);color:var(--cream);min-height:100vh;padding:1.1rem;max-width:820px;margin:0 auto;}
+h1{font-family:'Playfair Display',serif;font-size:1.45rem;}
+h2{font-size:.72rem;letter-spacing:.09em;text-transform:uppercase;color:rgba(246,237,216,.5);margin:0 0 .55rem;font-weight:700;}
+a{color:var(--clay-l);}
+.top{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-bottom:.3rem;}
+.sub{font-size:.8rem;color:rgba(246,237,216,.45);margin-bottom:1rem;line-height:1.5;}
+.panel{background:rgba(255,255,255,.03);border:1px solid var(--border);border-radius:14px;padding:.9rem 1rem;margin-bottom:.9rem;}
+.row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;}
+input[type=date]{background:rgba(255,255,255,.05);border:1px solid var(--border);border-radius:8px;padding:.5rem .7rem;color:var(--cream);font-family:inherit;font-size:.9rem;color-scheme:dark;}
+.chip,.btn{border:1px solid var(--border);background:rgba(255,255,255,.04);color:var(--cream);border-radius:100px;padding:.45rem .9rem;font-size:.8rem;font-weight:600;cursor:pointer;font-family:inherit;text-decoration:none;display:inline-block;}
+.chip.on{background:var(--clay);border-color:var(--clay);color:#fff;}
+.btn{border-radius:9px;}
+.btn.wa{background:var(--wa);border-color:var(--wa);color:#06210f;}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:.6rem;margin-bottom:.9rem;}
+.stat{background:rgba(255,255,255,.03);border:1px solid var(--border);border-radius:12px;padding:.7rem .8rem;}
+.stat b{display:block;font-size:1.35rem;font-family:'Playfair Display',serif;}
+.stat span{font-size:.68rem;color:rgba(246,237,216,.5);text-transform:uppercase;letter-spacing:.06em;}
+.stat.warn b{color:var(--amber);} .stat.bad b{color:var(--red);}
+table{width:100%;border-collapse:collapse;font-size:.88rem;}
+th{text-align:left;font-size:.66rem;letter-spacing:.07em;text-transform:uppercase;color:rgba(246,237,216,.45);padding:.35rem .4rem;border-bottom:1px solid var(--border);}
+td{padding:.5rem .4rem;border-bottom:1px solid rgba(255,255,255,.05);}
+td.num{text-align:right;font-weight:700;white-space:nowrap;} td.pend{text-align:right;color:var(--amber);white-space:nowrap;font-size:.8rem;}
+.alert{display:flex;gap:.6rem;align-items:center;justify-content:space-between;padding:.55rem .7rem;border-radius:10px;margin-bottom:.4rem;font-size:.84rem;background:rgba(229,115,115,.08);border:1px solid rgba(229,115,115,.25);}
+.alert.amber{background:rgba(255,183,77,.08);border-color:rgba(255,183,77,.3);}
+.alert .t{flex:1;min-width:0;}
+.area{margin:1.3rem 0 .5rem;display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid var(--clay);padding-bottom:.3rem;}
+.area h3{font-family:'Playfair Display',serif;font-size:1.15rem;}
+.area span{font-size:.78rem;color:rgba(246,237,216,.55);}
+.order{border:1px solid var(--border);border-radius:14px;padding:.8rem .9rem;margin-bottom:.6rem;background:rgba(255,255,255,.025);}
+.order.done{border-color:rgba(76,175,80,.55);background:rgba(76,175,80,.07);}
+.order.delivered{opacity:.5;}
+.oh{display:flex;justify-content:space-between;gap:.6rem;align-items:flex-start;}
+.nm{font-weight:700;font-size:.98rem;} .oid{font-size:.7rem;color:rgba(246,237,216,.45);}
+.addr{font-size:.82rem;color:rgba(246,237,216,.75);margin:.35rem 0;line-height:1.45;}
+.tags{display:flex;gap:.35rem;flex-wrap:wrap;margin:.35rem 0;}
+.tag{font-size:.68rem;font-weight:700;padding:.15rem .55rem;border-radius:100px;border:1px solid var(--border);}
+.tag.red{color:var(--red);border-color:rgba(229,115,115,.4);background:rgba(229,115,115,.08);}
+.tag.amber{color:var(--amber);border-color:rgba(255,183,77,.4);background:rgba(255,183,77,.08);}
+.tag.green{color:var(--green);border-color:rgba(76,175,80,.4);background:rgba(76,175,80,.08);}
+.items label{display:flex;gap:.6rem;align-items:center;padding:.5rem .1rem;font-size:.95rem;border-top:1px solid rgba(255,255,255,.06);cursor:pointer;}
+.items input{width:22px;height:22px;accent-color:#4CAF50;flex-shrink:0;}
+.items .q{margin-left:auto;font-weight:700;white-space:nowrap;}
+.items input:checked + span{text-decoration:line-through;opacity:.5;}
+.links{display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.5rem;}
+.links a,.links button{font-size:.76rem;font-weight:700;padding:.4rem .75rem;border-radius:8px;border:1px solid var(--border);background:rgba(255,255,255,.04);color:var(--cream);text-decoration:none;cursor:pointer;font-family:inherit;}
+.loaded{margin-top:.5rem;padding-top:.5rem;border-top:1px dashed var(--border);display:flex;gap:.6rem;align-items:center;font-size:.85rem;font-weight:600;}
+.loaded input{width:22px;height:22px;accent-color:#C4622D;}
+.empty{text-align:center;padding:2rem 1rem;color:rgba(246,237,216,.5);font-size:.9rem;}
+.bar{height:8px;border-radius:5px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:.5rem;}
+.bar i{display:block;height:100%;background:var(--green);width:0;transition:width .25s;}
+#guard{display:none;text-align:center;padding:3rem 1rem;}
+#labels{display:none;}
+.label{border:2px solid #000;border-radius:6px;padding:8px 10px;margin:0 0 8px;break-inside:avoid;color:#000;background:#fff;font-size:13px;line-height:1.35;}
+.label .big{font-size:18px;font-weight:800;}
+@media print{
+  body{background:#fff;color:#000;padding:0;max-width:none;}
+  body.print-labels #app{display:none;} body.print-labels #labels{display:block;}
+  body:not(.print-labels) .noprint{display:none !important;}
+  body:not(.print-labels) .panel,body:not(.print-labels) .stat,body:not(.print-labels) .order,body:not(.print-labels) .alert{background:#fff;border-color:#999;color:#000;}
+  body:not(.print-labels) *{color:#000 !important;}
+  .order{break-inside:avoid;}
+}
+</style>
+</head>
+<body>
+<div id="guard">
+  <h1>Admin login needed</h1>
+  <p class="sub" style="margin-top:.6rem;">Open the admin dashboard, log in, then come back here.</p>
+  <a class="btn wa" href="dashboard.html">Go to dashboard</a>
+</div>
+
+<div id="app">
+  <div class="top"><h1>Packing &amp; delivery sheet</h1><a class="noprint" href="dashboard.html">← Dashboard</a></div>
+  <p class="sub noprint">One list for the day: how much to cut, what goes in every bag, and where each bag goes. Ticks save for the whole team on every phone.</p>
+
+  <div class="panel noprint">
+    <h2>Delivery date</h2>
+    <div class="row"><input type="date" id="dateIn"><button class="chip" id="todayBtn">Today</button><button class="chip" id="tmrBtn">Tomorrow</button></div>
+    <div class="row" id="dateChips" style="margin-top:.6rem;"></div>
+  </div>
+
+  <div id="out"><div class="empty">Loading orders…</div></div>
+</div>
+<div id="labels"></div>
+
+<script src="admin-api.js"></script>
+<script>
+var state = { orders: [], ticks: {}, loadedDate: '' };
+var $ = function (id) { return document.getElementById(id); };
+var pad = function (n) { return String(n).padStart(2, '0'); };
+function isoDate(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+
+if (!AdminAPI.isAdmin()) { $('guard').style.display = 'block'; $('app').style.display = 'none'; }
+
+// ── helpers that read an order ────────────────────────────────
+function cust(o) { return o.customer || {}; }
+function addrObj(o) { var a = cust(o).address; return (a && typeof a === 'object') ? a : { flat: String(a || '') }; }
+function phoneOf(o) { var p = String(cust(o).phone || '').replace(/\D/g, '').slice(-10); return p.length === 10 ? p : ''; }
+function shortId(id) { id = String(id || ''); return /^W[AF]-/.test(id) ? '#' + id.replace(/\D/g, '').slice(-4) : id; }
+function areaOf(o) { return String(cust(o).area || addrObj(o).area || '').trim() || 'No area given'; }
+function addrText(o) {
+  var a = addrObj(o);
+  return [a.flat, a.landmark, a.area && a.area !== areaOf(o) ? a.area : '', a.pincode].filter(Boolean).join(', ');
+}
+function pinUrl(o) {
+  var a = addrObj(o), c = cust(o);
+  var lat = a.lat != null ? a.lat : c.lat, lng = a.lng != null ? a.lng : c.lng;
+  if (lat != null && lng != null && lat !== '' && lng !== '') return 'https://www.google.com/maps/search/?api=1&query=' + lat + ',' + lng;
+  return a.mapsUrl || c.mapsUrl || '';
+}
+function statusOf(o) { return String(o.status || '').toLowerCase(); }
+function isCancelled(o) { return ['cancelled', 'refunded', 'amount_mismatch'].indexOf(statusOf(o)) > -1; }
+function isUnpaid(o) { return statusOf(o) === 'pending'; }
+function isDelivered(o) { return ['delivered', 'completed'].indexOf(statusOf(o)) > -1; }
+function isCOD(o) { return /cod/i.test(String(o.payment || '')) || statusOf(o) === 'confirmed_cod'; }
+function money(n) { return '₹' + Math.round(Number(n || 0)).toLocaleString('en-IN'); }
+
+function baseName(it) { return String(it.name || '').split(' · ')[0].trim(); }
+// Two kinds of order line. WhatsApp-bot lines carry the real amount: qty 1.5, unit 'kg'.
+// Website lines carry packs: name "Goat Meat · Curry cut · 500g", qty 2 → 1 kg in total.
+function N(it) {
+  if (it._n) return it._n;
+  var parts = String(it.name || '').split(' · ').slice(1), cut = [], factor = null, funit = '';
+  parts.forEach(function (p) {
+    p = p.trim(); var m;
+    if ((m = p.match(/^([\d.]+)\s*kg$/i))) { factor = parseFloat(m[1]); funit = 'kg'; }
+    else if ((m = p.match(/^([\d.]+)\s*g$/i))) { factor = parseFloat(m[1]) / 1000; funit = 'kg'; }
+    else if ((m = p.match(/^([\d.]+)\s*(eggs?|pcs?|pieces?|heads?|goats?)$/i))) { factor = parseFloat(m[1]); funit = /egg/i.test(m[2]) ? 'egg' : 'pc'; }
+    else if ((m = p.match(/^(\d+)\s*×\s*(.+)$/))) { factor = parseInt(m[1], 10); funit = m[2].toLowerCase(); }
+    else if (p) cut.push(p);
+  });
+  var q = Number(it.qty) || 0, unit = String(it.unit || '').trim().toLowerCase(), note = '';
+  if (!unit && factor) { unit = funit; note = q > 1 ? q + ' × ' + qtyText(factor, funit) : ''; q = q * factor; }
+  var c = it.cut || cut.join(' · ');
+  return (it._n = { title: baseName(it) + (c ? ' — ' + c : ''), unit: unit, qty: round2(q), note: note });
+}
+function unitOf(it) { return N(it).unit; }
+function round2(n) { return Math.round(n * 100) / 100; }
+function qtyText(q, u) {
+  q = round2(Number(q) || 0); u = String(u || '').toLowerCase();
+  if (u === 'kg') return q < 1 ? Math.round(q * 1000) + ' g' : q + ' kg';
+  if (u === 'egg' || u === 'eggs') return q + ' egg' + (q === 1 ? '' : 's') + (q >= 12 && q % 30 === 0 ? ' (' + q / 30 + ' tray)' : q >= 12 && q % 12 === 0 ? ' (' + q / 12 + ' doz)' : '');
+  return q + (u ? ' × ' + u : ' ×');
+}
+function itemTitle(it) { return N(it).title; }
+function qtyLine(it) { var n = N(it); return qtyText(n.qty, n.unit) + (n.note ? ' (' + n.note + ')' : ''); }
+
+// ── load ─────────────────────────────────────────────────────
+async function load() {
+  var r = await AdminAPI.db('orders', 'select', { order: 'placed_at.desc', limit: 1000 });
+  if (r.error) { $('out').innerHTML = '<div class="empty">Could not load orders — ' + esc(r.error) + '</div>'; return; }
+  state.orders = (r.data || []).map(function (x) {
+    // the API returns raw rows (order_id) — keep both spellings working
+    x.order_id = x.order_id || x.orderId; return x;
+  });
+  buildDateChips();
+  if (!$('dateIn').value) $('dateIn').value = pickDefaultDate();
+  await render();
+}
+function datesWithOrders() {
+  var m = {};
+  state.orders.forEach(function (o) { var d = cust(o).delivery_date; if (d && !isCancelled(o)) m[d] = (m[d] || 0) + 1; });
+  return m;
+}
+function pickDefaultDate() {
+  var m = datesWithOrders(), today = isoDate(new Date());
+  var all = Object.keys(m).sort();
+  var upcoming = all.filter(function (d) { return d >= today; });
+  return upcoming[0] || all[all.length - 1] || today;
+}
+function buildDateChips() {
+  var m = datesWithOrders(), keys = Object.keys(m).sort().slice(-8);
+  $('dateChips').innerHTML = keys.map(function (d) {
+    var lbl = new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+    return '<button class="chip" data-d="' + d + '">' + lbl + ' · ' + m[d] + '</button>';
+  }).join('') || '<span class="sub" style="margin:0;">No orders have a delivery date yet.</span>';
+  markChips();
+}
+function markChips() { document.querySelectorAll('#dateChips .chip').forEach(function (b) { b.classList.toggle('on', b.dataset.d === $('dateIn').value); }); }
+
+// ── ticks: saved on this phone and in site_settings so every device sees them ──
+function tickKey(d) { return 'pk_' + d; }
+async function loadTicks(date) {
+  var local = {}; try { local = JSON.parse(localStorage.getItem(tickKey(date)) || '{}'); } catch (e) {}
+  state.ticks = local; state.loadedDate = date;
+  var r = await AdminAPI.db('site_settings', 'select', { match: { key: 'packing_' + date } });
+  if (state.loadedDate !== date) return;
+  if (r.data && r.data[0] && r.data[0].value && typeof r.data[0].value === 'object') state.ticks = Object.assign({}, local, r.data[0].value);
+}
+var saveTimer = null;
+function saveTicks() {
+  var d = state.loadedDate;
+  try { localStorage.setItem(tickKey(d), JSON.stringify(state.ticks)); } catch (e) {}
+  setStatus('Saving…');
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async function () {
+    var r = await AdminAPI.db('site_settings', 'upsert', { values: { key: 'packing_' + d, value: state.ticks } });
+    setStatus(r.error ? 'Saved on this phone only (' + r.error + ')' : 'Saved ✓');
+  }, 700);
+}
+function setStatus(t) { var e = $('saveStat'); if (e) e.textContent = t; }
+function tk(id) { return state.ticks[id] || (state.ticks[id] = { i: {}, loaded: false }); }
+
+// ── render ───────────────────────────────────────────────────
+function ordersForDate(date) {
+  return state.orders.filter(function (o) { return cust(o).delivery_date === date && !isCancelled(o); });
+}
+function totals(list) {
+  var m = {};
+  list.forEach(function (o) {
+    (o.items || []).forEach(function (it) {
+      var key = itemTitle(it) + '|' + unitOf(it);
+      var row = m[key] || (m[key] = { title: itemTitle(it), unit: unitOf(it), ok: 0, pend: 0, orders: 0, okOrders: 0 });
+      var q = N(it).qty;
+      if (isUnpaid(o)) row.pend += q; else { row.ok += q; row.okOrders++; }
+    });
+  });
+  return Object.keys(m).map(function (k) { return m[k]; }).sort(function (a, b) { return a.title.localeCompare(b.title); });
+}
+async function render() {
+  var date = $('dateIn').value; markChips();
+  $('out').innerHTML = '<div class="empty">Loading…</div>';
+  await loadTicks(date);
+  var list = ordersForDate(date);
+  if (!list.length) { $('out').innerHTML = '<div class="empty">No orders for this date.<br>Pick another date above, or check that the order has a delivery date.</div>'; return; }
+
+  var live = list.filter(function (o) { return !isUnpaid(o); });
+  var unpaid = list.filter(isUnpaid);
+  var noPin = list.filter(function (o) { return !pinUrl(o) && !isDelivered(o); });
+  var noAddr = list.filter(function (o) { return !addrText(o) && !isDelivered(o); });
+  var noPhone = list.filter(function (o) { return !phoneOf(o); });
+  var tot = totals(list), kg = 0, kgPend = 0;
+  tot.forEach(function (r) { if (r.unit === 'kg') { kg += r.ok; kgPend += r.pend; } });
+  var cod = live.filter(function (o) { return isCOD(o) && !isDelivered(o); }).reduce(function (s, o) { return s + Number(o.total || 0); }, 0);
+
+  var h = '';
+  h += '<div class="stats">'
+    + '<div class="stat"><b>' + live.length + '</b><span>Orders to pack</span></div>'
+    + '<div class="stat"><b>' + round2(kg) + ' kg</b><span>Total weight</span></div>'
+    + '<div class="stat' + (unpaid.length ? ' warn' : '') + '"><b>' + unpaid.length + '</b><span>Unpaid / check</span></div>'
+    + '<div class="stat' + (noPin.length ? ' bad' : '') + '"><b>' + noPin.length + '</b><span>No map pin</span></div>'
+    + '<div class="stat"><b>' + money(cod) + '</b><span>Cash to collect</span></div>'
+    + '</div>';
+
+  // Cut list
+  h += '<div class="panel"><h2>Cut list — what to cut today</h2><table><tr><th>Item</th><th style="text-align:right">Cut</th><th style="text-align:right">' + (kgPend || unpaid.length ? 'If unpaid pay' : '') + '</th></tr>'
+    + tot.map(function (r) {
+        return '<tr><td>' + esc(r.title) + '</td><td class="num">' + (r.ok ? qtyText(r.ok, r.unit) : '—') + '</td><td class="pend">' + (r.pend ? '+' + qtyText(r.pend, r.unit) : '') + '</td></tr>';
+      }).join('')
+    + '</table><div class="row noprint" style="margin-top:.7rem;"><button class="btn" id="copyCut">Copy cut list</button><button class="btn" onclick="window.print()">Print sheet</button><button class="btn" id="printLabels">Print bag labels</button><span class="sub" style="margin:0 0 0 auto;" id="saveStat"></span></div></div>';
+
+  // Needs attention
+  var al = '';
+  unpaid.forEach(function (o) {
+    al += '<div class="alert amber"><div class="t">⚠ <b>' + esc(cust(o).name) + '</b> ' + esc(shortId(o.order_id)) + ' — not marked paid. Check Razorpay before cutting. ' + money(o.total) + '</div></div>';
+  });
+  noPin.forEach(function (o) {
+    var ph = phoneOf(o);
+    var msg = 'Namaste garu 🙏 Angadi here. For your delivery, please send your location pin (tap 📎 → Location → Send your current location) so our delivery boy finds your house easily. Thank you!';
+    al += '<div class="alert"><div class="t">📍 <b>' + esc(cust(o).name) + '</b> (' + esc(areaOf(o)) + ') has no map pin.</div>'
+      + (ph ? '<a class="btn wa noprint" target="_blank" rel="noopener" href="https://wa.me/91' + ph + '?text=' + encodeURIComponent(msg) + '">Ask pin</a>' : '<span class="tag red">no phone</span>') + '</div>';
+  });
+  noAddr.forEach(function (o) { al += '<div class="alert"><div class="t">🏠 <b>' + esc(cust(o).name) + '</b> has no written address.</div></div>'; });
+  noPhone.forEach(function (o) { al += '<div class="alert"><div class="t">📵 <b>' + esc(cust(o).name || shortId(o.order_id)) + '</b> has no valid phone number.</div></div>'; });
+  if (al) h += '<div class="panel"><h2>Fix before dispatch</h2>' + al + '</div>';
+  else h += '<div class="panel"><h2>Fix before dispatch</h2><div class="sub" style="margin:0;">✅ Every order has a pin, address, phone and payment.</div></div>';
+
+  // Progress
+  var totalItems = 0, packedItems = 0, bagsDone = 0, loadedCnt = 0;
+  live.forEach(function (o) {
+    var t = tk(o.order_id), n = (o.items || []).length, c = 0;
+    for (var i = 0; i < n; i++) if (t.i[i]) c++;
+    totalItems += n; packedItems += c;
+    if (n && c === n) bagsDone++;
+    if (t.loaded) loadedCnt++;
+  });
+  h += '<div class="panel noprint" id="prog"><h2>Packing progress</h2><div id="progTxt" style="font-weight:700;"></div><div class="bar"><i id="progBar"></i></div></div>';
+
+  // Orders by area
+  var byArea = {};
+  list.forEach(function (o) { (byArea[areaOf(o)] = byArea[areaOf(o)] || []).push(o); });
+  Object.keys(byArea).sort().forEach(function (a) {
+    var arr = byArea[a].sort(function (x, y) { return String(cust(x).slot || '').localeCompare(String(cust(y).slot || '')) || String(cust(x).name).localeCompare(String(cust(y).name)); });
+    h += '<div class="area"><h3>' + esc(a) + '</h3><span>' + arr.length + ' bag' + (arr.length === 1 ? '' : 's') + '</span></div>'
+      + '<div class="links noprint" style="margin:0 0 .6rem;"><button type="button" data-rider="' + esc(a) + '">🛵 Send this area to delivery partner</button></div>';
+    arr.forEach(function (o) { h += orderCard(o); });
+  });
+  $('out').innerHTML = h;
+  updateProgress();
+}
+function orderCard(o) {
+  var c = cust(o), ph = phoneOf(o), pin = pinUrl(o), t = tk(o.order_id), items = o.items || [];
+  var tags = '';
+  if (isUnpaid(o)) tags += '<span class="tag amber">UNPAID — verify</span>';
+  else if (isCOD(o) && !isDelivered(o)) tags += '<span class="tag amber">COLLECT ' + money(o.total) + '</span>';
+  else if (!isDelivered(o)) tags += '<span class="tag green">PAID</span>';
+  if (isDelivered(o)) tags += '<span class="tag green">DELIVERED</span>';
+  if (!pin) tags += '<span class="tag red">NO PIN</span>';
+  if (c.slot) tags += '<span class="tag">' + esc(c.slot) + '</span>';
+  var allDone = items.length && items.every(function (_, i) { return t.i[i]; });
+  var links = '';
+  if (pin) links += '<a target="_blank" rel="noopener" href="' + esc(pin) + '">📍 Open map</a>';
+  else if (addrText(o)) links += '<a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(addrText(o) + ' ' + areaOf(o) + ' Hyderabad') + '">🔎 Search address</a>';
+  if (ph) links += '<a href="tel:+91' + ph + '">📞 Call</a><a target="_blank" rel="noopener" href="https://wa.me/91' + ph + '">💬 WhatsApp</a>';
+  if (!isDelivered(o)) links += '<button type="button" data-pin="1">' + (pin ? '✏️ Change pin' : '➕ Paste pin') + '</button>';
+  var noteTxt = c.notes ? '<div class="addr">📝 ' + esc(c.notes) + '</div>' : '';
+  return '<div class="order' + (allDone ? ' done' : '') + (isDelivered(o) ? ' delivered' : '') + '" data-oid="' + esc(o.order_id) + '">'
+    + '<div class="oh"><div><div class="nm">' + esc(c.name || 'Customer') + '</div><div class="oid">' + esc(shortId(o.order_id)) + (ph ? ' · ' + ph : '') + '</div></div><div class="nm">' + money(o.total) + '</div></div>'
+    + '<div class="tags">' + tags + '</div>'
+    + '<div class="addr">🏠 ' + (esc(addrText(o)) || '<i>no address written</i>') + '</div>' + noteTxt
+    + '<div class="items">' + items.map(function (it, i) {
+        return '<label><input type="checkbox" data-i="' + i + '"' + (t.i[i] ? ' checked' : '') + '><span>' + esc(itemTitle(it)) + '</span><b class="q">' + qtyLine(it) + '</b></label>';
+      }).join('') + '</div>'
+    + '<div class="links noprint">' + links + '</div>'
+    + '<div class="loaded noprint"><input type="checkbox" data-loaded="1"' + (t.loaded ? ' checked' : '') + '><span>Bag labelled &amp; handed to rider</span></div>'
+    + '</div>';
+}
+function updateProgress() {
+  var list = ordersForDate($('dateIn').value).filter(function (o) { return !isUnpaid(o); });
+  var total = 0, packed = 0, bags = 0, loaded = 0;
+  list.forEach(function (o) {
+    var t = tk(o.order_id), n = (o.items || []).length, c = 0;
+    for (var i = 0; i < n; i++) if (t.i[i]) c++;
+    total += n; packed += c; if (n && c === n) bags++; if (t.loaded) loaded++;
+  });
+  var el = $('progTxt'); if (!el) return;
+  el.textContent = packed + ' of ' + total + ' items packed · ' + bags + ' of ' + list.length + ' bags complete · ' + loaded + ' handed to riders';
+  $('progBar').style.width = (total ? Math.round(packed / total * 100) : 0) + '%';
+}
+
+// ── delivery partner list ────────────────────────────────────
+function riderText(area) {
+  var date = $('dateIn').value;
+  var list = ordersForDate(date).filter(function (o) { return areaOf(o) === area && !isUnpaid(o) && !isDelivered(o); });
+  if (!list.length) return '';
+  return '🛵 Angadi delivery — ' + area + ' — ' + date + ' — ' + list.length + ' bag' + (list.length === 1 ? '' : 's') + '\n\n' + list.map(function (o, n) {
+    var c = cust(o), ph = phoneOf(o);
+    return (n + 1) + ') ' + (c.name || 'Customer') + ' (' + shortId(o.order_id) + ')' + (c.slot ? ' · ' + c.slot : '') + '\n'
+      + (ph ? '📞 ' + ph + '\n' : '')
+      + '🏠 ' + (addrText(o) || 'no address written') + '\n'
+      + (pinUrl(o) ? '📍 ' + pinUrl(o) : '⚠️ NO PIN — call before going') + '\n'
+      + '📦 ' + (o.items || []).map(function (it) { return itemTitle(it) + ' ' + qtyLine(it); }).join(', ') + '\n'
+      + (isCOD(o) ? '💰 COLLECT ' + money(o.total) : '✅ Paid')
+      + (c.notes ? '\n📝 ' + c.notes : '');
+  }).join('\n\n');
+}
+
+// ── saving a map pin onto an order ───────────────────────────
+// Accepts "17.44,78.38", a Google Maps link, or a short maps.app.goo.gl link.
+function parsePin(text) {
+  var t = String(text || '').trim();
+  var m = t.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/)
+    || t.match(/[?&](?:q|query|ll|destination)=(-?\d+\.\d+)(?:,|%2C)\s*(-?\d+\.\d+)/i)
+    || t.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/)
+    || t.match(/^(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)$/);
+  if (m) {
+    var lat = Number(m[1]), lng = Number(m[2]);
+    if (lat < 6 || lat > 37 || lng < 68 || lng > 98) return null; // outside India
+    return { lat: lat, lng: lng, mapsUrl: 'https://www.google.com/maps/search/?api=1&query=' + lat + ',' + lng };
+  }
+  var link = t.match(/https:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.)?google\.[a-z.]+\/maps|maps\.google\.[a-z.]+)[^\s]*/i);
+  return link ? { lat: null, lng: null, mapsUrl: link[0] } : null;
+}
+async function savePin(orderId) {
+  var text = prompt('Paste the customer\'s Google Maps link, or the numbers like 17.4401,78.3489');
+  if (text == null) return;
+  var pin = parsePin(text);
+  if (!pin) { alert('That is not a map location. Paste a Google Maps link or latitude,longitude.'); return; }
+  var o = state.orders.find(function (x) { return x.order_id === orderId; });
+  // read the latest row first so nothing changed elsewhere is overwritten
+  var cur = await AdminAPI.db('orders', 'select', { match: { order_id: orderId } });
+  if (cur.error || !cur.data || !cur.data[0]) { alert('Pin NOT saved — could not read the order. ' + (cur.error || '')); return; }
+  var c = Object.assign({}, cur.data[0].customer || {});
+  var a = (c.address && typeof c.address === 'object') ? Object.assign({}, c.address) : { flat: String(c.address || '') };
+  delete a.unpinned; delete c.lat; delete c.lng; delete c.mapsUrl;
+  c.address = Object.assign(a, pin);
+  var r = await AdminAPI.db('orders', 'update', { match: { order_id: orderId }, values: { customer: c } });
+  if (r.error) { alert('Pin NOT saved — ' + r.error); return; }
+  o.customer = c;
+  render();
+}
+
+// ── events ───────────────────────────────────────────────────
+document.addEventListener('change', function (e) {
+  var card = e.target.closest && e.target.closest('.order'); if (!card) return;
+  var t = tk(card.dataset.oid);
+  if (e.target.dataset.i != null) t.i[e.target.dataset.i] = e.target.checked;
+  else if (e.target.dataset.loaded) t.loaded = e.target.checked;
+  else return;
+  var o = state.orders.find(function (x) { return x.order_id === card.dataset.oid; });
+  var all = o && (o.items || []).length && (o.items || []).every(function (_, i) { return t.i[i]; });
+  card.classList.toggle('done', !!all);
+  saveTicks(); updateProgress();
+});
+document.addEventListener('click', function (e) {
+  var b = e.target.closest('#copyCut'); if (b) {
+    var list = ordersForDate($('dateIn').value), tot = totals(list);
+    var txt = 'Angadi cut list — ' + $('dateIn').value + '\n' + tot.map(function (r) { return '• ' + r.title + ': ' + (r.ok ? qtyText(r.ok, r.unit) : '0') + (r.pend ? ' (+' + qtyText(r.pend, r.unit) + ' if unpaid pay)' : ''); }).join('\n');
+    (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(function () { b.textContent = 'Copied ✓'; setTimeout(function () { b.textContent = 'Copy cut list'; }, 1500); }, function () { prompt('Copy this:', txt); });
+    return;
+  }
+  if (e.target.closest('#printLabels')) { printLabels(); return; }
+  var rb = e.target.closest('button[data-rider]'); if (rb) {
+    var msg = riderText(rb.dataset.rider);
+    if (!msg) { alert('No paid, undelivered bags in this area.'); return; }
+    window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank', 'noopener'); // you pick the rider in WhatsApp
+    return;
+  }
+  if (e.target.closest('button[data-pin]')) { savePin(e.target.closest('.order').dataset.oid); return; }
+  var c = e.target.closest('#dateChips .chip'); if (c) { $('dateIn').value = c.dataset.d; render(); }
+});
+$('dateIn').addEventListener('change', render);
+$('todayBtn').addEventListener('click', function () { $('dateIn').value = isoDate(new Date()); render(); });
+$('tmrBtn').addEventListener('click', function () { var d = new Date(); d.setDate(d.getDate() + 1); $('dateIn').value = isoDate(d); render(); });
+
+function printLabels() {
+  var list = ordersForDate($('dateIn').value).filter(function (o) { return !isUnpaid(o) && !isDelivered(o); });
+  $('labels').innerHTML = list.map(function (o) {
+    var c = cust(o);
+    return '<div class="label"><div class="big">' + esc(areaOf(o)) + ' · ' + esc(shortId(o.order_id)) + '</div>'
+      + '<div><b>' + esc(c.name || '') + '</b> · ' + esc(phoneOf(o)) + (c.slot ? ' · ' + esc(c.slot) : '') + '</div>'
+      + '<div>' + esc(addrText(o)) + '</div>'
+      + '<div style="margin-top:4px;">' + (o.items || []).map(function (it) { return '☐ ' + esc(itemTitle(it)) + ' — <b>' + qtyLine(it) + '</b>'; }).join('<br>') + '</div>'
+      + (isCOD(o) ? '<div class="big" style="margin-top:4px;">COLLECT ' + money(o.total) + '</div>' : '<div style="margin-top:4px;">PAID</div>')
+      + '</div>';
+  }).join('') || '<p>No bags to label.</p>';
+  document.body.classList.add('print-labels');
+  var done = function () { document.body.classList.remove('print-labels'); window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  window.print();
+}
+
+if (AdminAPI.isAdmin()) load();
+</script>
+</body>
+</html>

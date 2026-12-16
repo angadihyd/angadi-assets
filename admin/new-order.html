@@ -54,7 +54,8 @@ select option{background:#1a0c04;color:var(--cream);}
   <div class="panel">
     <span class="label">Customer name</span><input id="name" autocomplete="off" placeholder="e.g. Rishi">
     <span class="label">WhatsApp / phone (10 digits)</span><input id="phone" inputmode="numeric" autocomplete="off" placeholder="98451 78269">
-    <span class="label">Area / address</span><input id="area" autocomplete="off" placeholder="e.g. Miyapur">
+    <span class="label">Area</span><input id="area" autocomplete="off" placeholder="e.g. Miyapur">
+    <span class="label">House address</span><input id="flat" autocomplete="off" placeholder="e.g. Flat 4B, Sri Towers, near temple">
     <div class="row">
       <div><span class="label">Delivery date</span><input type="date" id="date"></div>
       <div><span class="label">Payment</span><select id="pay"><option value="cod">Cash on delivery</option><option value="upi">Already paid (UPI)</option></select></div>
@@ -171,7 +172,7 @@ document.getElementById('save').addEventListener('click', async function(){
   var paid = document.getElementById('pay').value==='upi', area=document.getElementById('area').value.trim();
   var order = {
     order_id:'WF-'+date.replace(/-/g,'')+'-'+phone+'-'+Date.now().toString(36).slice(-4).toUpperCase(),
-    customer:{ name:name, phone:phone, address:{area:area}, area:area, notes:document.getElementById('notes').value.trim(), delivery_date:date, slot:'', source:'whatsapp' },
+    customer:{ name:name, phone:phone, address:{area:area, flat:document.getElementById('flat').value.trim()}, area:area, notes:document.getElementById('notes').value.trim(), delivery_date:date, slot:'', source:'whatsapp' },
     items: rows.map(function(r){ return { name:itemName(r), qty:1, price:Number(r.price)||0 }; }),
     subtotal:sub, delivery:fee, discount:0, total:sub+fee,
     payment: paid?'upi':'cod', payment_id: paid?'manual-whatsapp':null,
@@ -187,7 +188,7 @@ document.getElementById('save').addEventListener('click', async function(){
     +'\nDelivery: '+(fee?inr(fee):'Free')+'\nTotal: '+inr(order.total)+(paid?' (paid)':' (cash on delivery)')+'\nDelivery on '+new Date(date+'T00:00:00').toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long'})+'. Thank you! 🙏';
   document.getElementById('done').innerHTML = '<div class="ok"><b>✅ Saved: '+esc(name)+' · '+inr(order.total)+'</b><br><a class="btn wa" style="margin-top:.5rem;" target="_blank" href="https://wa.me/91'+phone+'?text='+encodeURIComponent(msg)+'">Send confirmation on WhatsApp</a></div>';
   rows=[]; feeTouched=false;
-  ['name','phone','area','notes'].forEach(function(id){ document.getElementById(id).value=''; });
+  ['name','phone','area','flat','notes'].forEach(function(id){ document.getElementById(id).value=''; });
   document.getElementById('warn').innerHTML='';
   addRow(); window.scrollTo({top:0,behavior:'smooth'});
 });
