@@ -81,6 +81,14 @@ module.exports = async (req, res) => {
       return;
     }
 
+    // Orders the admin typed in (WF-, admin/new-order.html) or imported from a
+    // sheet (WA-, delivery-day.html and _lib/sheet-orders.js) are already known
+    // to the admin. Website and WhatsApp-bot orders are ANG-.
+    if (role === 'admin' && /^(WF|WA)-/.test(rec.order_id || '')) {
+      res.status(200).json({ skipped: 'admin-added order' });
+      return;
+    }
+
     const subs = await subsFor(role);
     const data = JSON.stringify({ title, body, url });
     let sent = 0;
