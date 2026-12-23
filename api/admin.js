@@ -994,6 +994,16 @@ module.exports = async (req, res) => {
         window: win ? { id: win.id, day: M.fmtDay(win.delivery_date), until: M.fmtUntil(Date.parse(win.closes_at)) } : null });
       return;
     }
+    // Read-only: who is in each marketing group (name + number), so the owner can
+    // sort repeat customers by hand. Admin-token only; nothing is written or sent.
+    if (action === 'marketing-contacts') {
+      const M = require('./_lib/wa-marketing');
+      const seg = M.segments(await M.loadAudience(env));
+      const segName = String(payload.segment || 'imported');
+      const list = (seg[segName] || []).map((x) => ({ wa: x.wa, name: x.name || '', orders: x.orders || 0 }));
+      res.status(200).json({ ok: true, segment: segName, count: list.length, list });
+      return;
+    }
     if (action === 'marketing-set-rule') {
       const M = require('./_lib/wa-marketing');
       const rule = String(payload.rule || '');
