@@ -352,6 +352,9 @@ function orderCard(o) {
   else if (isCOD(o) && !isDelivered(o)) tags += '<span class="tag amber">COLLECT ' + money(o.total) + '</span>';
   else if (!isDelivered(o)) tags += '<span class="tag green">PAID</span>';
   if (isDelivered(o)) tags += '<span class="tag green">DELIVERED</span>';
+  var dsc = Number(o.discount || 0), dlv = Number(o.delivery || 0);
+  if (dsc > 0) tags += '<span class="tag green">🎁 DISCOUNT −' + money(dsc) + '</span>';
+  if (dlv === 0 && Number(o.subtotal || 0) > 0) tags += '<span class="tag green">FREE DELIVERY</span>';
   if (!pin) tags += '<span class="tag red">NO PIN</span>';
   if (c.slot) tags += '<span class="tag">' + esc(c.slot) + '</span>';
   var allDone = items.length && items.every(function (_, i) { return t.i[i]; });
@@ -369,6 +372,7 @@ function orderCard(o) {
     + '<div class="items">' + items.map(function (it, i) {
         return '<label><input type="checkbox" data-i="' + i + '"' + (t.i[i] ? ' checked' : '') + '><span>' + esc(itemTitle(it)) + '</span><b class="q">' + qtyLine(it) + '</b></label>';
       }).join('') + '</div>'
+    + '<div class="addr">💰 Items ' + money(o.subtotal) + ' · Delivery ' + (dlv ? money(dlv) : 'free') + (dsc ? ' · Discount −' + money(dsc) : '') + ' = <b>' + money(o.total) + '</b></div>'
     + '<div class="links noprint">' + links + '</div>'
     + '<div class="loaded noprint"><input type="checkbox" data-loaded="1"' + (t.loaded ? ' checked' : '') + '><span>Bag labelled &amp; handed to rider</span></div>'
     + '</div>';

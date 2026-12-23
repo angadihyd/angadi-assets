@@ -73,6 +73,7 @@ select option{background:#1a0c04;color:var(--cream);}
   <div class="panel">
     <div class="line"><span>Items</span><span id="sub">₹0</span></div>
     <div class="line"><span>Delivery <input id="fee" type="number" min="0" style="width:90px;margin-left:.4rem;padding:.3rem .5rem;font-size:.85rem;"></span><span id="feeNote" style="font-size:.75rem;opacity:.6;"></span></div>
+    <div class="line"><span>Discount <input id="disc" type="number" min="0" style="width:90px;margin-left:.4rem;padding:.3rem .5rem;font-size:.85rem;"></span><span id="discNote" style="font-size:.75rem;opacity:.6;"></span></div>
     <div class="line total"><span>Total</span><span id="total">₹0</span></div>
   </div>
 
@@ -83,7 +84,7 @@ select option{background:#1a0c04;color:var(--cream);}
 <script>
 if (!AdminAPI.isAdmin()) { document.getElementById('guard').style.display='block'; document.getElementById('app').style.display='none'; }
 
-var products = [], existing = [], delivery = { free_above:3000, standard_fee:50 }, feeTouched = false;
+var products = [], existing = [], delivery = { free_above:3000, standard_fee:50 }, feeTouched = false, discTouched = false, firstOffer = { discount_type:'none', discount_value:0 };
 var WEIGHTS = [{l:'250 g',kg:.25},{l:'500 g',kg:.5},{l:'750 g',kg:.75},{l:'1 kg',kg:1},{l:'1.5 kg',kg:1.5},{l:'2 kg',kg:2},{l:'3 kg',kg:3}];
 var rows = [];  // {pid, kg, count, price, priceEdited}
 
@@ -128,11 +129,18 @@ function recalc(){
   rows.forEach(function(r){ if (!r.priceEdited) r.price = calcPrice(r); });
   var sub = rows.reduce(function(s,r){ return s+(Number(r.price)||0); },0);
   var firstFree = isNewCustomer();
-  if (!feeTouched) document.getElementById('fee').value = (!firstFree && sub>0 && sub<delivery.free_above) ? delivery.standard_fee : 0;
+  if (!feeTouched) document.getElementById('fee').value = (!(firstFree && firstOffer.free_delivery!==false) && sub>0 && sub<delivery.free_above) ? delivery.standard_fee : 0;
+  if (!discTouched) {
+    var dv = 0, fv = Number(firstOffer.discount_value)||0;
+    if (firstFree) dv = firstOffer.discount_type==='flat' ? fv : (firstOffer.discount_type==='percent' ? Math.round(sub*Math.min(fv,100)/100) : 0);
+    document.getElementById('disc').value = Math.min(dv, sub);
+    document.getElementById('discNote').textContent = (firstFree && dv) ? 'First order offer' : '';
+  }
+  var disc = Math.min(Number(document.getElementById('disc').value)||0, sub);
   var fee = Number(document.getElementById('fee').value)||0;
   document.getElementById('sub').textContent = inr(sub);
-  document.getElementById('feeNote').textContent = firstFree ? 'First order — delivery free' : (sub>=delivery.free_above ? 'free above '+inr(delivery.free_above) : '');
-  document.getElementById('total').textContent = inr(sub+fee);
+  document.getElementById('feeNote').textContent = (firstFree && firstOffer.free_delivery!==false) ? 'First order — delivery free' : (sub>=delivery.free_above ? 'free above '+inr(delivery.free_above) : '');
+  document.getElementById('total').textContent = inr(sub-disc+fee);
   // keep visible price inputs in sync without stealing focus
   document.querySelectorAll('input[data-price]').forEach(function(inp){ if (document.activeElement!==inp) inp.value = rows[+inp.dataset.i].price; });
 }
@@ -153,6 +161,7 @@ document.getElementById('items').addEventListener('input',function(e){
   if (t.dataset.price){ rows[i].price = Number(t.value)||0; rows[i].priceEdited=true; recalc(); }
 });
 document.getElementById('fee').addEventListener('input',function(){ feeTouched=true; recalc(); });
+document.getElementById('disc').addEventListener('input',function(){ discTouched=true; recalc(); });
 document.getElementById('addItem').addEventListener('click',addRow);
 
 // First order = no earlier real order for this phone (cancelled / unpaid don't count).
@@ -197,11 +206,12 @@ document.getElementById('save').addEventListener('click', async function(){
   var sub = rows.reduce(function(s,r){ return s+(Number(r.price)||0); },0), fee = Number(document.getElementById('fee').value)||0;
   if (!sub && !confirm('Total is ₹0 — save anyway?')) return;
   var paid = document.getElementById('pay').value==='upi', area=document.getElementById('area').value.trim();
+  var discAmt = Math.min(Number(document.getElementById('disc').value)||0, sub);
   var order = {
     order_id:'WF-'+date.replace(/-/g,'')+'-'+phone+'-'+Date.now().toString(36).slice(-4).toUpperCase(),
     customer:{ name:name, phone:phone, address:Object.assign({area:area, flat:document.getElementById('flat').value.trim()}, savedAddr||{}), area:area, notes:document.getElementById('notes').value.trim(), delivery_date:date, slot:'', source:'whatsapp' },
     items: rows.map(function(r){ return { name:itemName(r), qty:1, price:Number(r.price)||0 }; }),
-    subtotal:sub, delivery:fee, discount:0, total:sub+fee,
+    subtotal:sub, delivery:fee, discount:discAmt, total:sub-discAmt+fee,
     payment: paid?'upi':'cod', payment_id: paid?'manual-whatsapp':null,
     status: date < iso(new Date()) ? 'delivered' : 'confirmed',
     placed_at: new Date().toISOString()
@@ -214,7 +224,7 @@ document.getElementById('save').addEventListener('click', async function(){
   var msg = 'Hi '+name.split(/\s+/)[0]+'! Your Angadi order is confirmed.\n'+order.items.map(function(i){ return '• '+i.name+' — '+inr(i.price); }).join('\n')
     +'\nDelivery: '+(fee?inr(fee):'Free')+'\nTotal: '+inr(order.total)+(paid?' (paid)':' (cash on delivery)')+'\nDelivery on '+new Date(date+'T00:00:00').toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long'})+'. Thank you! 🙏';
   document.getElementById('done').innerHTML = '<div class="ok"><b>✅ Saved: '+esc(name)+' · '+inr(order.total)+'</b><br><a class="btn wa" style="margin-top:.5rem;" target="_blank" href="https://wa.me/91'+phone+'?text='+encodeURIComponent(msg)+'">Send confirmation on WhatsApp</a></div>';
-  rows=[]; feeTouched=false;
+  rows=[]; feeTouched=false; discTouched=false;
   savedAddr=null; savedFor=''; document.getElementById('saved').innerHTML='';
   ['name','phone','area','flat','notes'].forEach(function(id){ document.getElementById(id).value=''; });
   document.getElementById('warn').innerHTML='';
@@ -227,8 +237,10 @@ async function init(){
     AdminAPI.db('products','select',{ order:'name' }),
     AdminAPI.db('orders','select',{ order:'placed_at.desc', limit:1000 }),
     AdminAPI.db('site_settings','select',{ match:{ key:'delivery' } }),
-    AdminAPI.db('order_windows','select',{ order:'closes_at.desc', limit:20 })
+    AdminAPI.db('order_windows','select',{ order:'closes_at.desc', limit:20 }),
+    AdminAPI.db('site_settings','select',{ match:{ key:'first_order' } })
   ]);
+  var fo = results[4] && results[4].data && results[4].data[0]; if (fo && fo.value) firstOffer = Object.assign(firstOffer, fo.value);
   if (results[0].error){ document.getElementById('warn').innerHTML='<div class="warn">Could not load products: '+esc(results[0].error)+'</div>'; return; }
   products = (results[0].data||[]).sort(function(a,b){ return (b.active!==false)-(a.active!==false); });
   existing = results[1].data||[];

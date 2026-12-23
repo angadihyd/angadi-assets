@@ -278,9 +278,9 @@ module.exports = async (req, res) => {
   } catch (e) { /* fall back to defaults */ }
 
   // First order is always free delivery (same rule as the WhatsApp bot and admin).
-  const firstOrder = await require('./_lib/first-order').isFirstOrder(
-    { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY }, phone10);
-  const delivery = (firstOrder || subtotal >= dcfg.free_above) ? 0 : dcfg.standard_fee;
+  const offer = await require('./_lib/first-order').firstOrderOffer(
+    { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY }, phone10, subtotal);
+  const delivery = ((offer.first && offer.freeDelivery) || subtotal >= dcfg.free_above) ? 0 : dcfg.standard_fee;
 
   // ── Discount — coupons live only in the DB (admin/coupons.html) ──
   let discount = 0;
@@ -352,7 +352,7 @@ module.exports = async (req, res) => {
       }
     }
   }
-  discount = Math.min(discount, subtotal); // never below zero
+  discount = Math.min(discount + (offer.discount || 0), subtotal); // first-order offer stacks with a coupon; never below zero
 
   const total = subtotal - discount + delivery;
   if (total < 1) {

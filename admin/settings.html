@@ -73,6 +73,17 @@ textarea.in{resize:vertical;min-height:60px;}
   </div>
 
   <div class="card">
+    <h2>First Order Offer</h2>
+    <p style="font-size:0.78rem;color:rgba(246,237,216,0.4);margin-bottom:0.5rem;">Applies automatically to a phone number that has never ordered — on the website, the WhatsApp bot and New WhatsApp Order. Sheet imports are not changed.</p>
+    <div style="margin-bottom:0.7rem;"><label style="display:flex;gap:.5rem;align-items:center;"><input type="checkbox" id="fo-free" style="width:auto;"> Free delivery on first order</label></div>
+    <div class="row">
+      <div><label>Extra discount</label><select class="in" id="fo-type"><option value="none">No discount</option><option value="flat">Flat amount (₹)</option><option value="percent">Percent (%)</option></select></div>
+      <div><label>Discount value</label><input class="in" id="fo-val" type="number" min="0" placeholder="0"></div>
+    </div>
+    <p style="font-size:0.72rem;color:rgba(246,237,216,0.35);margin-top:0.6rem;">Example: Flat ₹100 takes ₹100 off the items. Percent 10 takes 10% off the items. It adds to any coupon the customer uses, and never goes below ₹0.</p>
+  </div>
+
+  <div class="card">
     <h2>Delivery Charges</h2>
     <p style="font-size:0.78rem;color:rgba(246,237,216,0.4);margin-bottom:0.5rem;">Controls the delivery fee at checkout. Changes apply to new orders immediately.</p>
     <div class="row">
@@ -178,6 +189,7 @@ async function load(){
     g('m-cap').value = mp.monthly_cap != null ? mp.monthly_cap : 5000;
     g('a-require-login').checked = !!au.require_login;
     g('f-name').value=f.name||''; g('f-loc').value=f.location||''; g('f-story').value=f.story||''; g('f-photo').value=f.photo||'';
+    const fo=map.first_order||{}; g('fo-free').checked=fo.free_delivery!==false; g('fo-type').value=fo.discount_type||'none'; g('fo-val').value=fo.discount_value||0;
     g('d-standard').value=d.standard_fee!=null?d.standard_fee:49; g('d-free').value=d.free_above!=null?d.free_above:999;
     renderSlotRows(slotsFromSettings(sl));
     g('p-active').checked=!!p.active; g('p-text').value=p.text||'';
@@ -214,6 +226,7 @@ async function saveAll(){
   st.textContent='Saving…'; st.style.color='';
   try{
     await put('farmer',{name:g('f-name').value.trim(),location:g('f-loc').value.trim(),story:g('f-story').value.trim(),photo:g('f-photo').value.trim()});
+    await put('first_order',{free_delivery:g('fo-free').checked,discount_type:g('fo-type').value,discount_value:Math.max(0,parseInt(g('fo-val').value,10)||0)});
     await put('delivery',{standard_fee:parseInt(g('d-standard').value,10)||0,free_above:parseInt(g('d-free').value,10)||0});
     await put('auth',{require_login:g('a-require-login').checked});
     await put('maps',{google_enabled:g('m-google').checked, monthly_cap:parseInt(g('m-cap').value,10)||0});

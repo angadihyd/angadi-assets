@@ -20,4 +20,23 @@ async function isFirstOrder(env, phone) {
     return Array.isArray(rows) && rows.length === 0;
   } catch (e) { return false; }
 }
-module.exports = { isFirstOrder };
+
+// Admin-controlled first-order offer (Admin → Settings → "First order offer").
+// site_settings key 'first_order' = { free_delivery:true, discount_type:'none'|'flat'|'percent', discount_value:0 }
+async function firstOrderOffer(env, phone, subtotal) {
+  const none = { first: false, freeDelivery: false, discount: 0 };
+  if (!(await isFirstOrder(env, phone))) return none;
+  let cfg = { free_delivery: true, discount_type: 'none', discount_value: 0 };
+  try {
+    const r = await fetch(`${env.SUPABASE_URL}/rest/v1/site_settings?key=eq.first_order&select=value`,
+      { headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}` } });
+    if (r.ok) { const rows = await r.json(); if (rows[0] && rows[0].value) cfg = { ...cfg, ...rows[0].value }; }
+  } catch (e) { /* defaults */ }
+  const v = Math.max(0, Number(cfg.discount_value) || 0);
+  let discount = 0;
+  if (cfg.discount_type === 'flat') discount = v;
+  else if (cfg.discount_type === 'percent') discount = Math.round((Number(subtotal) || 0) * Math.min(v, 100) / 100);
+  discount = Math.min(discount, Number(subtotal) || 0);
+  return { first: true, freeDelivery: cfg.free_delivery !== false, discount };
+}
+module.exports = { isFirstOrder, firstOrderOffer };

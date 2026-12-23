@@ -89,12 +89,12 @@ async function sbGet(env, path) {
   return r.json();
 }
 
-// First order = free delivery (same rule as website + admin). Returns the area
-// with its fee zeroed when this WhatsApp number has never ordered before.
-async function areaForCustomer(env, waId, area) {
-  if (!area || !Number(area.delivery_fee || 0)) return area;
-  const first = await require('./_lib/first-order').isFirstOrder(env, waId);
-  return first ? { ...area, delivery_fee: 0, first_free: true } : area;
+// First-order offer (Admin → Settings): free delivery and/or a discount for a number that never ordered.
+// Returns the area with its fee zeroed when applicable, plus the discount amount.
+async function offerFor(env, waId, area, subtotal) {
+  const o = await require('./_lib/first-order').firstOrderOffer(env, waId, subtotal);
+  if (!o.first) return { area, discount: 0 };
+  return { area: o.freeDelivery && area ? { ...area, delivery_fee: 0 } : area, discount: o.discount || 0 };
 }
 
 async function sbPost(env, path, rows) {
@@ -779,8 +779,8 @@ async function startOrder(env, to, langHint, ctxIn) {
   }
   await sendMessage(env, to, { type: 'image', image: { link: `${SITE}/product/wa/welcome.jpg`, caption: welcome } });
   if (last && last.area && last.address) {
-    const lastArea = await areaForCustomer(env, to, last.area);
-    const total = cartSubtotal(last.cart) + Number(lastArea.delivery_fee || 0);
+    const lo = await offerFor(env, to, last.area, cartSubtotal(last.cart));
+    const total = cartSubtotal(last.cart) - lo.discount + Number(lo.area.delivery_fee || 0);
     await sendButtons(env, to, t(lang, 'reorder_card', {
       lines: cartLines(last.cart), addr: `${last.address}, ${last.area.name}`, slot: last.slot,
       pay: t(lang, last.online ? 'pay_online_word' : 'pay_cod_word'), total: rupees(total),
@@ -861,10 +861,10 @@ async function placeOrder(env, to, ctx, pay) {
   const { cart, unavailable } = await refreshCartPrices(env, ctx.cart);
   if (unavailable.length) await sendText(env, to, t(lang, 'removed', { x: unavailable.join(', ') }));
   if (!cart.length) { await sendText(env, to, t(lang, 'cart_now_empty')); return showProductList(env, to, { ...ctx, cart: [] }, 0); }
-  const area = await areaForCustomer(env, to, ctx.area);
   const subtotal = cartSubtotal(cart);
-  const total = Math.round(subtotal + Number(area.delivery_fee || 0));
-  const full = { ...ctx, area, cart, subtotal, total };
+  const { area, discount } = await offerFor(env, to, ctx.area, subtotal);
+  const total = Math.round(subtotal - discount + Number(area.delivery_fee || 0));
+  const full = { ...ctx, area, cart, subtotal, discount, total };
   await saveState(env, to, 'awaiting_payment', full);
   if (pay === 'online') return finalizeOnline(env, to, full);
   return finalizeCOD(env, to, full);
@@ -903,14 +903,16 @@ async function askPayment(env, to, ctx) {
     return;
   }
   const subtotal = cartSubtotal(cart);
-  const fee = Number((await areaForCustomer(env, to, ctx.area)).delivery_fee || 0);
-  const total = Math.round(subtotal + fee);
+  const so = await offerFor(env, to, ctx.area, subtotal);
+  const fee = Number(so.area.delivery_fee || 0);
+  const total = Math.round(subtotal - so.discount + fee);
   await sendText(env, to, t(lang, 'summary', {
     lines: cartLines(cart), area: ctx.area.name, fee: fee ? rupees(fee) : t(lang, 'free_short'), total: rupees(total),
     name: ctx.name, addr: addressLine(ctx), loc: ctx.geo ? t(lang, 'loc_shared') : '',
     day: ctx.deliveryDate ? t(lang, 'day_line', { day: formatDateIST(ctx.deliveryDate) }) : '',
     slot: ctx.slot ? t(lang, 'slot_line', { slot: ctx.slot }) : '',
   }));
+  if (so.discount > 0) await sendText(env, to, (lang === 'te' ? '🎁 మొదటి ఆర్డర్ డిస్కౌంట్: −' : '🎁 First order discount: −') + rupees(so.discount) + (lang === 'te' ? ' (పై మొత్తంలో కలిపి ఉంది)' : ' (already included in the total above)'));
   // Unpaid COD dues on this number → no COD (Admin → Dues).
   const dues = await findUnpaidDues(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, to);
   if (dues.count) {
@@ -981,7 +983,7 @@ async function finalizeCOD(env, to, ctx) {
     order_id: orderId,
     customer: orderCustomer(ctx, to),
     items: orderItems(ctx.cart),
-    subtotal: ctx.subtotal, delivery: ctx.area.delivery_fee || 0, discount: 0, total: ctx.total,
+    subtotal: ctx.subtotal, delivery: ctx.area.delivery_fee || 0, discount: ctx.discount || 0, total: ctx.total,
     payment: 'cod', status: 'confirmed_cod',
   }]);
   if (!ok) { await sendText(env, to, t(lang, 'save_failed')); return; }
@@ -1018,7 +1020,7 @@ async function finalizeOnline(env, to, ctx) {
     razorpay_payment_link_id: link.id,
     customer: orderCustomer(ctx, to),
     items: orderItems(ctx.cart),
-    subtotal: ctx.subtotal, delivery: ctx.area.delivery_fee || 0, discount: 0, total: ctx.total,
+    subtotal: ctx.subtotal, delivery: ctx.area.delivery_fee || 0, discount: ctx.discount || 0, total: ctx.total,
     payment: 'razorpay_link', status: 'pending',
   }]);
   if (!ok) { await sendText(env, to, t(lang, 'save_failed')); return; }
