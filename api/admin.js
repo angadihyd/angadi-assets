@@ -38,6 +38,11 @@
 //    partner-accept {orderId}                   → race-safe claim
 //    partner-advance {orderId, status, collection?} → picked_up | out_for_delivery | delivered
 //       collection (delivered, pay-on-delivery orders): cash | upi | unpaid
+//    partner-order {orderId}                    → one order (bag QR scan screen)
+//    partner-complete {orderId, collection?}    → bag QR scan: mark delivered in
+//       one tap. Works on an order nobody has accepted yet (the partner who
+//       scans is recorded as the deliverer); refuses cancelled/unpaid orders and
+//       orders another partner already owns.
 //
 //  Required env vars: ADMIN_TOKEN, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
 //                     VAPID_PUBLIC, VAPID_PRIVATE (for notify-customers)
@@ -612,6 +617,46 @@ module.exports = async (req, res) => {
             { method: 'PATCH', body: JSON.stringify(boyPatch) }).catch(() => {});
         }
         if (status === 'out_for_delivery' || status === 'delivered') await notifyWhatsAppStatus(rows[0], status);
+        res.status(200).json({ ok: true, order: rows[0] });
+        return;
+      }
+
+      if (action === 'partner-order') {
+        const orderId = String(payload.orderId || '').slice(0, 80);
+        const gr = await rest(env, `orders?order_id=eq.${encodeURIComponent(orderId)}&select=*&limit=1`);
+        const row = (gr.ok ? await gr.json() : [])[0];
+        if (!row) { res.status(404).json({ error: 'Order not found' }); return; }
+        res.status(200).json({ data: row, me: { code: me.code, name: me.name } });
+        return;
+      }
+
+      if (action === 'partner-complete') {
+        const orderId = String(payload.orderId || '').slice(0, 80);
+        const collection = String(payload.collection || '');
+        const enc = encodeURIComponent(orderId);
+        const gr = await rest(env, `orders?order_id=eq.${enc}&select=*&limit=1`);
+        const cur = (gr.ok ? await gr.json() : [])[0];
+        if (!cur) { res.status(404).json({ error: 'Order not found' }); return; }
+        if (cur.status === 'delivered' || cur.status === 'completed') { res.status(200).json({ ok: true, already: true, order: cur }); return; }
+        if (['cancelled', 'refunded', 'amount_mismatch'].includes(cur.status)) { res.status(409).json({ error: 'This order is ' + cur.status + '. Do not deliver it.' }); return; }
+        if (cur.status === 'pending') { res.status(409).json({ error: 'This order is not paid or confirmed yet. Call the office.' }); return; }
+        if (cur.assigned_to && cur.assigned_to !== me.code) { res.status(403).json({ error: 'This order is assigned to another delivery partner.' }); return; }
+        const paidOnline = cur.payment !== 'cod' && !!cur.payment_id;
+        if (!paidOnline && !COD_COLLECTIONS.includes(collection)) { res.status(400).json({ error: 'Say how it was paid: cash, UPI or not paid.' }); return; }
+        const now = new Date().toISOString();
+        const patch = { status: 'delivered', delivered_at: now, assigned_to: me.code, accepted_by: cur.accepted_by || me.name, accepted_at: cur.accepted_at || now };
+        const codPatch = paidOnline ? null : { cod_collection: collection, cod_collected_at: now, cod_collected_by: me.name || me.code };
+        const path = `orders?order_id=eq.${enc}&status=not.in.(delivered,completed,cancelled,refunded,amount_mismatch,pending)`;
+        let r = await rest(env, path, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ ...patch, ...(codPatch || {}) }) });
+        if (!r.ok && codPatch) {
+          console.error('COD collection not saved (run supabase-cod-dues.sql?)', r.status, await r.text());
+          r = await rest(env, path, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
+        }
+        const rows = r.ok ? await r.json() : [];
+        if (!rows.length) { res.status(409).json({ error: 'Could not update this order. Refresh and try again.' }); return; }
+        await rest(env, `delivery_boys?code=eq.${encodeURIComponent(me.code)}`,
+          { method: 'PATCH', body: JSON.stringify({ status: 'available', active_order_id: null }) }).catch(() => {});
+        await notifyWhatsAppStatus(rows[0], 'delivered');
         res.status(200).json({ ok: true, order: rows[0] });
         return;
       }

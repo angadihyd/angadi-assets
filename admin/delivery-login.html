@@ -147,7 +147,11 @@ async function doLogin() {
 
   if (r.token) {
     btn.textContent = 'Logging in…';
-    setTimeout(() => { window.location.href = 'delivery-partner.html'; }, 400);
+    // After a bag-QR scan the partner is sent here first; bring them back to that order.
+    // Only our own delivery-scan page is allowed, never an outside address.
+    var next = new URLSearchParams(location.search).get('next') || '';
+    var go = /^delivery-scan\.html\?o=[A-Za-z0-9_-]{1,80}$/.test(next) ? next : 'delivery-partner.html';
+    setTimeout(() => { window.location.href = go; }, 400);
   } else {
     btn.textContent = 'Sign In';
     document.getElementById('username').classList.add('error');

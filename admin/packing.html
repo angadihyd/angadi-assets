@@ -64,6 +64,11 @@ td.num{text-align:right;font-weight:700;white-space:nowrap;} td.pend{text-align:
 #labels{display:none;}
 .label{border:2px solid #000;border-radius:6px;padding:8px 10px;margin:0 0 8px;break-inside:avoid;color:#000;background:#fff;font-size:13px;line-height:1.35;}
 .label .big{font-size:18px;font-weight:800;}
+.label{display:flex;gap:10px;align-items:flex-start;}
+.label .lt{flex:1;min-width:0;} .label .lq{width:112px;flex-shrink:0;text-align:center;font-size:10px;line-height:1.2;}
+.label .lq svg{width:112px;height:112px;display:block;}
+.label .pr{display:flex;justify-content:space-between;gap:8px;}
+.label .tl{border-top:1px solid #000;margin-top:3px;padding-top:3px;font-weight:800;font-size:15px;display:flex;justify-content:space-between;}
 @media print{
   body{background:#fff;color:#000;padding:0;max-width:none;}
   body.print-labels #app{display:none;} body.print-labels #labels{display:block;}
@@ -87,6 +92,7 @@ td.num{text-align:right;font-weight:700;white-space:nowrap;} td.pend{text-align:
 
   <div class="panel noprint">
     <h2>Delivery date</h2>
+    <p class="sub" id="openWin" style="margin:0 0 .6rem;"></p>
     <div class="row"><input type="date" id="dateIn"><button class="chip" id="todayBtn">Today</button><button class="chip" id="tmrBtn">Tomorrow</button></div>
     <div class="row" id="dateChips" style="margin-top:.6rem;"></div>
   </div>
@@ -96,6 +102,7 @@ td.num{text-align:right;font-weight:700;white-space:nowrap;} td.pend{text-align:
 <div id="labels"></div>
 
 <script src="admin-api.js"></script>
+<script src="qr.js"></script>
 <script>
 var state = { orders: [], ticks: {}, loadedDate: '' };
 var $ = function (id) { return document.getElementById(id); };
@@ -166,6 +173,11 @@ async function load() {
     // the API returns raw rows (order_id) — keep both spellings working
     x.order_id = x.order_id || x.orderId; return x;
   });
+  // The order window the website and bot are taking orders for right now.
+  var w = await AdminAPI.db('order_windows', 'select', { order: 'closes_at.asc' });
+  var now = new Date().toISOString();
+  state.win = (w.data || []).filter(function (x) { return x.is_active && x.closes_at >= now; }).sort(function (a, b) { return a.closes_at < b.closes_at ? -1 : 1; })[0] || null;
+  showOpenWindow(w.error);
   buildDateChips();
   if (!$('dateIn').value) $('dateIn').value = pickDefaultDate();
   await render();
@@ -179,7 +191,16 @@ function pickDefaultDate() {
   var m = datesWithOrders(), today = isoDate(new Date());
   var all = Object.keys(m).sort();
   var upcoming = all.filter(function (d) { return d >= today; });
+  if (state.win) return state.win.delivery_date;
   return upcoming[0] || all[all.length - 1] || today;
+}
+function showOpenWindow(error) {
+  var w = state.win;
+  if (error) { $('openWin').textContent = ''; return; }
+  if (!w) { $('openWin').textContent = '🔴 No order window is open. The website is not taking orders.'; return; }
+  var day = new Date(w.delivery_date + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' });
+  var cut = new Date(w.closes_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  $('openWin').textContent = '🟢 Taking orders for ' + day + '. Last time to order: ' + cut + '.';
 }
 function buildDateChips() {
   var m = datesWithOrders(), keys = Object.keys(m).sort().slice(-8);
@@ -426,15 +447,21 @@ $('dateIn').addEventListener('change', render);
 $('todayBtn').addEventListener('click', function () { $('dateIn').value = isoDate(new Date()); render(); });
 $('tmrBtn').addEventListener('click', function () { var d = new Date(); d.setDate(d.getDate() + 1); $('dateIn').value = isoDate(d); render(); });
 
+var SCAN_BASE = 'https://www.angadi.farm/admin/delivery-scan.html?o=';
 function printLabels() {
   var list = ordersForDate($('dateIn').value).filter(function (o) { return !isUnpaid(o) && !isDelivered(o); });
   $('labels').innerHTML = list.map(function (o) {
-    var c = cust(o);
-    return '<div class="label"><div class="big">' + esc(areaOf(o)) + ' · ' + esc(shortId(o.order_id)) + '</div>'
+    var c = cust(o), qr = '';
+    try { qr = AngadiQR.svg(SCAN_BASE + encodeURIComponent(o.order_id || o.orderId), { ecc: 'M', border: 1 }); } catch (e) {}
+    var fee = Number(o.delivery || 0), disc = Number(o.discount || 0);
+    return '<div class="label"><div class="lt"><div class="big">' + esc(areaOf(o)) + ' · ' + esc(shortId(o.order_id)) + '</div>'
       + '<div><b>' + esc(c.name || '') + '</b> · ' + esc(phoneOf(o)) + (c.slot ? ' · ' + esc(c.slot) : '') + '</div>'
       + '<div>' + esc(addrText(o)) + '</div>'
-      + '<div style="margin-top:4px;">' + (o.items || []).map(function (it) { return '☐ ' + esc(itemTitle(it)) + ' — <b>' + qtyLine(it) + '</b>'; }).join('<br>') + '</div>'
-      + (isCOD(o) ? '<div class="big" style="margin-top:4px;">COLLECT ' + money(o.total) + '</div>' : '<div style="margin-top:4px;">PAID</div>')
+      + '<div style="margin-top:4px;">' + (o.items || []).map(function (it) { return '<div class="pr"><span>☐ ' + esc(itemTitle(it)) + ' — <b>' + qtyLine(it) + '</b></span><span>' + money(it.price) + '</span></div>'; }).join('') + '</div>'
+      + (fee ? '<div class="pr"><span>Delivery</span><span>' + money(fee) + '</span></div>' : '')
+      + (disc ? '<div class="pr"><span>Discount</span><span>−' + money(disc) + '</span></div>' : '')
+      + '<div class="tl"><span>' + (isCOD(o) ? 'COLLECT' : 'PAID') + '</span><span>' + money(o.total) + '</span></div></div>'
+      + '<div class="lq">' + qr + '<div>Delivery partner:<br>scan after delivery</div></div>'
       + '</div>';
   }).join('') || '<p>No bags to label.</p>';
   document.body.classList.add('print-labels');

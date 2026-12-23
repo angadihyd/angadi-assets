@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title>Scan bag — Angadi Delivery</title>
+<script src="admin-api.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+:root{--clay:#C4622D;--gold:#D4A017;--cream:#F6EDD8;--ink-3:#1A0E06;--border:rgba(196,98,45,.25);--green:#4CAF50;--red:#E57373;--amber:#FFB74D;}
+body{font-family:-apple-system,'DM Sans',system-ui,sans-serif;background:linear-gradient(160deg,#080503,#1a0c04);color:var(--cream);min-height:100vh;padding:1rem;max-width:520px;margin:0 auto;}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;}
+.logo{font-weight:800;letter-spacing:.08em;} .logo span{color:var(--gold);}
+a.back{color:var(--clay);font-size:.85rem;text-decoration:none;font-weight:600;}
+.card{background:var(--ink-3);border:1px solid var(--border);border-radius:16px;padding:1rem;margin-bottom:.8rem;}
+.oid{font-size:.72rem;color:rgba(246,237,216,.45);word-break:break-all;}
+.nm{font-size:1.3rem;font-weight:800;margin:.2rem 0;}
+.addr{font-size:.95rem;line-height:1.5;color:rgba(246,237,216,.85);margin:.4rem 0;}
+.row{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.6rem;}
+.btn{flex:1;min-width:120px;text-align:center;text-decoration:none;border:1px solid var(--border);background:rgba(255,255,255,.05);color:var(--cream);border-radius:12px;padding:.8rem .6rem;font-size:.92rem;font-weight:700;cursor:pointer;font-family:inherit;}
+.btn.map{background:rgba(100,181,246,.14);border-color:rgba(100,181,246,.4);color:#8EC8F7;}
+.btn.call{background:rgba(76,175,80,.12);border-color:rgba(76,175,80,.35);color:#8FD392;}
+.items{margin-top:.2rem;}
+.it{display:flex;justify-content:space-between;gap:.6rem;padding:.55rem 0;border-top:1px solid rgba(255,255,255,.07);font-size:.95rem;}
+.it:first-child{border-top:0;} .it b{white-space:nowrap;}
+.tot{display:flex;justify-content:space-between;font-size:1.1rem;font-weight:800;border-top:2px solid var(--border);padding-top:.6rem;margin-top:.3rem;}
+.pay{padding:.9rem;border-radius:14px;text-align:center;font-weight:800;font-size:1.15rem;margin-bottom:.8rem;}
+.pay.collect{background:rgba(255,183,77,.12);border:2px solid rgba(255,183,77,.5);color:var(--amber);}
+.pay.paid{background:rgba(76,175,80,.12);border:2px solid rgba(76,175,80,.45);color:#8FD392;}
+.pay small{display:block;font-weight:500;font-size:.78rem;opacity:.8;margin-top:.15rem;}
+.pc{display:block;width:100%;text-align:left;padding:.95rem 1rem;border-radius:14px;margin-bottom:.55rem;font-family:inherit;font-size:1rem;font-weight:800;cursor:pointer;border:1px solid;}
+.pc small{display:block;font-weight:400;font-size:.76rem;opacity:.8;margin-top:.15rem;}
+.pc.cash{background:rgba(76,175,80,.16);border-color:rgba(76,175,80,.5);color:#8FD392;}
+.pc.upi{background:rgba(100,181,246,.14);border-color:rgba(100,181,246,.45);color:#8EC8F7;}
+.pc.unpaid{background:rgba(229,115,115,.1);border-color:rgba(229,115,115,.4);color:#EF9A9A;}
+.pc.done{background:var(--green);border-color:var(--green);color:#06210f;text-align:center;font-size:1.15rem;}
+.pc:disabled{opacity:.5;cursor:wait;}
+.msg{text-align:center;padding:2.2rem 1rem;}
+.msg h1{font-size:1.5rem;margin-bottom:.5rem;} .msg p{opacity:.75;line-height:1.5;}
+.big{font-size:3.2rem;}
+.warn{background:rgba(229,115,115,.1);border:1px solid rgba(229,115,115,.4);color:#EF9A9A;border-radius:12px;padding:.8rem 1rem;margin-bottom:.8rem;font-weight:600;}
+</style>
+</head>
+<body>
+<div class="top"><div class="logo">ANGADI <span>↗</span> DELIVERY</div><a class="back" href="delivery-partner.html">My deliveries</a></div>
+<div id="out"><div class="msg"><p>Loading order…</p></div></div>
+
+<script>
+var $ = function (id) { return document.getElementById(id); };
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function money(n) { return '₹' + Math.round(Number(n || 0)).toLocaleString('en-IN'); }
+
+var orderId = (new URLSearchParams(location.search).get('o') || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80);
+var order = null, busy = false;
+
+// Must be a signed-in delivery partner. After signing in they come straight back here.
+if (!AdminAPI.ptoken()) {
+  location.replace('delivery-login.html?next=' + encodeURIComponent('delivery-scan.html?o=' + orderId));
+}
+
+function isPaidOnline(o) { return o.payment !== 'cod' && !!o.payment_id; }
+function addrObj(o) { var c = o.customer || {}; return (c.address && typeof c.address === 'object') ? c.address : {}; }
+function addrText(o) {
+  var a = addrObj(o), c = o.customer || {};
+  var s = [a.flat, a.area || c.area, a.city || 'Hyderabad'].filter(Boolean).join(', ');
+  return s || (typeof c.address === 'string' ? c.address : '');
+}
+function mapUrl(o) {
+  var a = addrObj(o);
+  if (a.lat && a.lng) return 'https://www.google.com/maps/search/?api=1&query=' + a.lat + ',' + a.lng;
+  if (a.mapsUrl && /^https:\/\/(maps\.app\.goo\.gl|www\.google\.com\/maps|maps\.google\.com|goo\.gl\/maps)/.test(a.mapsUrl)) return a.mapsUrl;
+  return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(addrText(o) + ' Telangana');
+}
+function phoneOf(o) { var p = String((o.customer || {}).phone || '').replace(/\D/g, '').slice(-10); return p.length === 10 ? p : ''; }
+function hasPin(o) { var a = addrObj(o); return !!((a.lat && a.lng) || a.mapsUrl); }
+
+function show(html) { $('out').innerHTML = html; }
+function notice(icon, title, text, extra) {
+  show('<div class="msg"><div class="big">' + icon + '</div><h1>' + esc(title) + '</h1><p>' + esc(text) + '</p>' + (extra || '') + '</div>');
+}
+
+async function load() {
+  if (!orderId) { notice('❓', 'No order on this QR', 'Scan the QR on the bag again.'); return; }
+  var r = await AdminAPI.partner('partner-order', { orderId: orderId });
+  if (r.status === 401) { location.replace('delivery-login.html?next=' + encodeURIComponent('delivery-scan.html?o=' + orderId)); return; }
+  if (r.status === 404) { notice('❓', 'Order not found', 'This QR is not in the system. Call the office.'); return; }
+  if (r.error || !r.data) { notice('⚠️', 'Could not load', r.error || 'Check your internet and try again.', '<div class="row"><button class="btn" onclick="load()">Try again</button></div>'); return; }
+  order = r.data; order.__me = r.me && r.me.code; render();
+}
+
+function render() {
+  var o = order, c = o.customer || {}, st = o.status;
+  if (st === 'delivered' || st === 'completed') {
+    notice('✅', 'Already delivered', (c.name || 'This order') + (o.delivered_at ? ' · ' + new Date(o.delivered_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''),
+      '<div class="row"><a class="btn" href="delivery-partner.html">My deliveries</a></div>');
+    return;
+  }
+  var bad = ['cancelled', 'refunded', 'amount_mismatch'].indexOf(st) >= 0;
+  var unpaid = st === 'pending';
+  var paid = isPaidOnline(o);
+  var h = '';
+  if (bad) h += '<div class="warn">⛔ This order is ' + esc(st) + '. Do not deliver it. Call the office.</div>';
+  if (unpaid) h += '<div class="warn">⚠️ This order is not paid or confirmed yet. Call the office before delivering.</div>';
+  if (o.assigned_to && order.__me && o.assigned_to !== order.__me) h += '<div class="warn">This order is assigned to another delivery partner.</div>';
+
+  h += '<div class="card"><div class="oid">' + esc(o.order_id) + '</div><div class="nm">' + esc(c.name || 'Customer') + '</div>'
+    + '<div class="addr">' + esc(addrText(o) || 'No address') + '</div>'
+    + (hasPin(o) ? '' : '<div class="warn" style="margin:.4rem 0 0;">No map pin saved. Call the customer.</div>')
+    + (c.slot ? '<div class="addr">⏰ ' + esc(c.slot) + '</div>' : '')
+    + '<div class="row"><a class="btn map" target="_blank" rel="noopener" href="' + esc(mapUrl(o)) + '">📍 Open map</a>'
+    + (phoneOf(o) ? '<a class="btn call" href="tel:+91' + phoneOf(o) + '">📞 Call</a>' : '') + '</div></div>';
+
+  h += '<div class="card"><div class="items">' + (o.items || []).map(function (it) {
+    return '<div class="it"><span>' + esc(it.name) + (it.qty > 1 ? ' × ' + esc(it.qty) : '') + '</span><b>' + money(it.price) + '</b></div>';
+  }).join('') + '</div>'
+    + (Number(o.delivery) ? '<div class="it"><span>Delivery</span><b>' + money(o.delivery) + '</b></div>' : '')
+    + (Number(o.discount) ? '<div class="it"><span>Discount</span><b>−' + money(o.discount) + '</b></div>' : '')
+    + '<div class="tot"><span>Total</span><span>' + money(o.total) + '</span></div></div>';
+
+  h += paid
+    ? '<div class="pay paid">PAID ONLINE<small>Do not collect any money</small></div>'
+    : '<div class="pay collect">COLLECT ' + money(o.total) + '<small>Cash or UPI at the door</small></div>';
+
+  if (!bad && !unpaid) {
+    h += paid
+      ? '<button class="pc done" id="b-paid" onclick="complete(\'\')">✔ Delivered</button>'
+      : '<div style="font-size:.8rem;opacity:.7;margin:.2rem 0 .5rem;">After delivering, tap how it was paid:</div>'
+        + '<button class="pc cash" onclick="complete(\'cash\')">Cash received<small>I have the cash in hand</small></button>'
+        + '<button class="pc upi" onclick="complete(\'upi\')">UPI received<small>I saw the payment succeed on their phone</small></button>'
+        + '<button class="pc unpaid" onclick="complete(\'unpaid\')">Not paid<small>Customer took the order without paying. The office will follow up.</small></button>';
+  }
+  show(h);
+}
+
+async function complete(collection) {
+  if (busy || !order) return;
+  if (collection === 'unpaid' && !confirm('Mark as NOT PAID? The office will contact the customer for the money.')) return;
+  busy = true;
+  document.querySelectorAll('.pc').forEach(function (b) { b.disabled = true; });
+  var r = await AdminAPI.partner('partner-complete', { orderId: order.order_id, collection: collection });
+  busy = false;
+  if (r.status === 401) { location.replace('delivery-login.html?next=' + encodeURIComponent('delivery-scan.html?o=' + orderId)); return; }
+  if (r.error || !r.ok) {
+    document.querySelectorAll('.pc').forEach(function (b) { b.disabled = false; });
+    alert(r.error || 'Could not save. Try again.');
+    return;
+  }
+  var label = collection === 'unpaid' ? 'Marked NOT PAID. The office will follow up.' : (collection === 'cash' ? 'Cash received.' : (collection === 'upi' ? 'UPI received.' : 'Thank you!'));
+  notice('✅', r.already ? 'Already delivered' : 'Delivered', ((order.customer || {}).name || '') + ' · ' + label,
+    '<div class="row"><a class="btn" href="delivery-partner.html">My deliveries</a></div><p style="margin-top:1rem;font-size:.8rem;">Next bag: scan its QR with your camera.</p>');
+}
+
+load();
+</script>
+</body>
+</html>
