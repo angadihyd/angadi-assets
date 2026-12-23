@@ -49,6 +49,7 @@ select option{background:#1a0c04;color:var(--cream);}
   <p class="sub">Type what the customer asked for on WhatsApp. Prices come from the website, so nothing is typed twice. It lands in Orders straight away.</p>
 
   <div id="done"></div>
+  <div id="saved"></div>
   <div id="warn"></div>
 
   <div class="panel">
@@ -126,10 +127,11 @@ function drawItems(){
 function recalc(){
   rows.forEach(function(r){ if (!r.priceEdited) r.price = calcPrice(r); });
   var sub = rows.reduce(function(s,r){ return s+(Number(r.price)||0); },0);
-  if (!feeTouched) document.getElementById('fee').value = (sub>0 && sub<delivery.free_above) ? delivery.standard_fee : 0;
+  var firstFree = isNewCustomer();
+  if (!feeTouched) document.getElementById('fee').value = (!firstFree && sub>0 && sub<delivery.free_above) ? delivery.standard_fee : 0;
   var fee = Number(document.getElementById('fee').value)||0;
   document.getElementById('sub').textContent = inr(sub);
-  document.getElementById('feeNote').textContent = sub>=delivery.free_above ? 'free above '+inr(delivery.free_above) : '';
+  document.getElementById('feeNote').textContent = firstFree ? 'First order — delivery free' : (sub>=delivery.free_above ? 'free above '+inr(delivery.free_above) : '');
   document.getElementById('total').textContent = inr(sub+fee);
   // keep visible price inputs in sync without stealing focus
   document.querySelectorAll('input[data-price]').forEach(function(inp){ if (document.activeElement!==inp) inp.value = rows[+inp.dataset.i].price; });
@@ -153,6 +155,12 @@ document.getElementById('items').addEventListener('input',function(e){
 document.getElementById('fee').addEventListener('input',function(){ feeTouched=true; recalc(); });
 document.getElementById('addItem').addEventListener('click',addRow);
 
+// First order = no earlier real order for this phone (cancelled / unpaid don't count).
+function isNewCustomer(){
+  var ph = cleanPhone(document.getElementById('phone').value);
+  if (ph.length!==10) return false;
+  return !existing.some(function(o){ return cleanPhone(o.customer&&o.customer.phone)===ph && ['cancelled','pending','amount_mismatch'].indexOf(o.status)<0; });
+}
 function cleanPhone(v){ var d=String(v||'').replace(/\D/g,''); return d.length>=10?d.slice(-10):''; }
 function checkDup(){
   var ph = cleanPhone(document.getElementById('phone').value), d = document.getElementById('date').value, w = document.getElementById('warn');
@@ -160,6 +168,25 @@ function checkDup(){
   w.innerHTML = (dup&&dup.length) ? '<div class="warn">⚠ This phone number already has '+dup.length+' order'+(dup.length>1?'s':'')+' for that day ('+dup.map(function(o){return esc(o.order_id)+' '+inr(o.total);}).join(', ')+'). Save only if this is a separate order.</div>' : '';
 }
 document.getElementById('phone').addEventListener('input',checkDup);
+
+// Repeat customer: fill name, area, house address and map pin from their latest order.
+var savedAddr = null, savedFor = '';
+function fillSaved(){
+  var ph = cleanPhone(document.getElementById('phone').value), w = document.getElementById('saved');
+  if (ph.length!==10){ savedAddr=null; savedFor=''; if (w) w.innerHTML=''; return; }
+  if (ph===savedFor) return;
+  var prev = existing.filter(function(o){ return cleanPhone(o.customer&&o.customer.phone)===ph && o.customer && (o.customer.name||o.customer.area); })
+    .sort(function(a,b){ return String(b.placed_at).localeCompare(String(a.placed_at)); })[0];
+  savedFor = ph;
+  if (!prev){ savedAddr=null; if (w) w.innerHTML=''; return; }
+  var c = prev.customer||{}, ad = c.address||{};
+  function put(id,v){ var e=document.getElementById(id); if (e && !e.value.trim() && v) e.value=v; }
+  put('name',c.name); put('area',c.area||ad.area); put('flat',ad.flat);
+  savedAddr = (ad.lat||ad.mapsUrl) ? { lat:ad.lat||null, lng:ad.lng||null, mapsUrl:ad.mapsUrl||'' } : null;
+  if (w) w.innerHTML = '<div class="warn" style="background:rgba(37,211,102,.08);border-color:rgba(37,211,102,.3);color:#9fe8b9;">✅ Saved customer — details filled from their last order'+(savedAddr?' (map pin too)':'')+'. Check they are still right.</div>';
+}
+document.getElementById('phone').addEventListener('input',fillSaved);
+document.getElementById('phone').addEventListener('input',function(){ if (!feeTouched) recalc(); });
 document.getElementById('date').addEventListener('change',checkDup);
 
 document.getElementById('save').addEventListener('click', async function(){
@@ -172,7 +199,7 @@ document.getElementById('save').addEventListener('click', async function(){
   var paid = document.getElementById('pay').value==='upi', area=document.getElementById('area').value.trim();
   var order = {
     order_id:'WF-'+date.replace(/-/g,'')+'-'+phone+'-'+Date.now().toString(36).slice(-4).toUpperCase(),
-    customer:{ name:name, phone:phone, address:{area:area, flat:document.getElementById('flat').value.trim()}, area:area, notes:document.getElementById('notes').value.trim(), delivery_date:date, slot:'', source:'whatsapp' },
+    customer:{ name:name, phone:phone, address:Object.assign({area:area, flat:document.getElementById('flat').value.trim()}, savedAddr||{}), area:area, notes:document.getElementById('notes').value.trim(), delivery_date:date, slot:'', source:'whatsapp' },
     items: rows.map(function(r){ return { name:itemName(r), qty:1, price:Number(r.price)||0 }; }),
     subtotal:sub, delivery:fee, discount:0, total:sub+fee,
     payment: paid?'upi':'cod', payment_id: paid?'manual-whatsapp':null,
@@ -188,6 +215,7 @@ document.getElementById('save').addEventListener('click', async function(){
     +'\nDelivery: '+(fee?inr(fee):'Free')+'\nTotal: '+inr(order.total)+(paid?' (paid)':' (cash on delivery)')+'\nDelivery on '+new Date(date+'T00:00:00').toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long'})+'. Thank you! 🙏';
   document.getElementById('done').innerHTML = '<div class="ok"><b>✅ Saved: '+esc(name)+' · '+inr(order.total)+'</b><br><a class="btn wa" style="margin-top:.5rem;" target="_blank" href="https://wa.me/91'+phone+'?text='+encodeURIComponent(msg)+'">Send confirmation on WhatsApp</a></div>';
   rows=[]; feeTouched=false;
+  savedAddr=null; savedFor=''; document.getElementById('saved').innerHTML='';
   ['name','phone','area','flat','notes'].forEach(function(id){ document.getElementById(id).value=''; });
   document.getElementById('warn').innerHTML='';
   addRow(); window.scrollTo({top:0,behavior:'smooth'});

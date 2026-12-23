@@ -894,6 +894,7 @@ function renderSummary(){
     <div class="price-row"><span>Subtotal</span><span class="val">${fmt(subtotal())}</span></div>
     ${promoDiscount ? `<div class="price-row"><span>Discount</span><span class="val discount">−${fmt(promoDiscount)}</span></div>` : ''}
     <div class="price-row"><span>Delivery</span><span class="val ${dc===0?'free':''}">${dc===0?'FREE':fmt(dc)}</span></div>
+    ${dc>0?'<div style="font-size:.74rem;opacity:.65;margin:-.2rem 0 .5rem;">🎁 First order with us? Delivery is free — applied automatically at the final step.</div>':''}
     <div class="price-row total"><span>Total</span><span class="val">${fmt(total())}</span></div>
   `;
 

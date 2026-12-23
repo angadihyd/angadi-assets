@@ -277,7 +277,10 @@ module.exports = async (req, res) => {
     }
   } catch (e) { /* fall back to defaults */ }
 
-  const delivery = subtotal >= dcfg.free_above ? 0 : dcfg.standard_fee;
+  // First order is always free delivery (same rule as the WhatsApp bot and admin).
+  const firstOrder = await require('./_lib/first-order').isFirstOrder(
+    { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY }, phone10);
+  const delivery = (firstOrder || subtotal >= dcfg.free_above) ? 0 : dcfg.standard_fee;
 
   // ── Discount — coupons live only in the DB (admin/coupons.html) ──
   let discount = 0;

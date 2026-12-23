@@ -295,9 +295,27 @@ async function render() {
       + (ph ? '<a class="btn wa noprint" target="_blank" rel="noopener" href="https://wa.me/91' + ph + '?text=' + encodeURIComponent(msg) + '">Ask pin</a>' : '<span class="tag red">no phone</span>') + '</div>';
   });
   noAddr.forEach(function (o) { al += '<div class="alert"><div class="t">🏠 <b>' + esc(cust(o).name) + '</b> has no written address.</div></div>'; });
+  list.filter(function (o) { return !isDelivered(o) && (o.items || []).some(function (i) { return !Number(i.price); }); }).forEach(function (o) {
+    al += '<div class="alert amber"><div class="t">💰 <b>' + esc(cust(o).name) + '</b> has an item with no price (₹0). The amount to collect (' + money(o.total) + ') is too low.</div></div>';
+  });
   noPhone.forEach(function (o) { al += '<div class="alert"><div class="t">📵 <b>' + esc(cust(o).name || shortId(o.order_id)) + '</b> has no valid phone number.</div></div>'; });
+  // Cash by partner (after delivery taps)
+  var byP = {};
+  list.forEach(function (o) {
+    if (!isDelivered(o) || !o.assigned_to) return;
+    var k = String(o.assigned_to), r = byP[k] || (byP[k] = { n: 0, cash: 0, upi: 0, unpaid: 0 });
+    r.n++; var c = o.cod_collection, t = Number(o.total || 0);
+    if (c === 'cash') r.cash += t; else if (c === 'upi') r.upi += t; else if (c === 'unpaid') r.unpaid += t;
+  });
+  var pk = Object.keys(byP), cashHtml = '';
+  if (pk.length) {
+    cashHtml = '<div class="panel"><h2>Cash by delivery partner</h2><table><tr><th>Partner</th><th style="text-align:right">Delivered</th><th style="text-align:right">Hand over (cash)</th><th style="text-align:right">UPI</th><th style="text-align:right">Not paid</th></tr>'
+      + pk.map(function (k) { var r = byP[k]; return '<tr><td>' + esc(k) + '</td><td class="num">' + r.n + '</td><td class="num"><b>' + money(r.cash) + '</b></td><td class="num">' + money(r.upi) + '</td><td class="num">' + (r.unpaid ? '<span style="color:#E57373">' + money(r.unpaid) + '</span>' : '—') + '</td></tr>'; }).join('')
+      + '</table><div class="sub" style="margin:.6rem 0 0;">From the Cash / UPI / Not paid taps in the delivery app.</div></div>';
+  }
   if (al) h += '<div class="panel"><h2>Fix before dispatch</h2>' + al + '</div>';
   else h += '<div class="panel"><h2>Fix before dispatch</h2><div class="sub" style="margin:0;">✅ Every order has a pin, address, phone and payment.</div></div>';
+  h += cashHtml;
 
   // Progress
   var totalItems = 0, packedItems = 0, bagsDone = 0, loadedCnt = 0;
