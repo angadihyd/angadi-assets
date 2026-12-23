@@ -359,6 +359,7 @@ function orderCard(o) {
   if (pin) links += '<a target="_blank" rel="noopener" href="' + esc(pin) + '">📍 Open map</a>';
   else if (addrText(o)) links += '<a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(addrText(o) + ' ' + areaOf(o) + ' Hyderabad') + '">🔎 Search address</a>';
   if (ph) links += '<a href="tel:+91' + ph + '">📞 Call</a><a target="_blank" rel="noopener" href="https://wa.me/91' + ph + '">💬 WhatsApp</a>';
+  if (!isDelivered(o) && !isUnpaid(o)) links += '<button type="button" data-label1="1">🏷️ Print label</button>';
   if (!isDelivered(o)) links += '<button type="button" data-pin="1">' + (pin ? '✏️ Change pin' : '➕ Paste pin') + '</button>';
   var noteTxt = c.notes ? '<div class="addr">📝 ' + esc(c.notes) + '</div>' : '';
   return '<div class="order' + (allDone ? ' done' : '') + (isDelivered(o) ? ' delivered' : '') + '" data-oid="' + esc(o.order_id) + '">'
@@ -464,6 +465,7 @@ document.addEventListener('click', function (e) {
     window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank', 'noopener'); // you pick the rider in WhatsApp
     return;
   }
+  if (e.target.closest('button[data-label1]')) { printLabels(true, e.target.closest('.order').dataset.oid); return; }
   if (e.target.closest('button[data-pin]')) { savePin(e.target.closest('.order').dataset.oid); return; }
   var c = e.target.closest('#dateChips .chip'); if (c) { $('dateIn').value = c.dataset.d; render(); }
 });
@@ -472,8 +474,9 @@ $('todayBtn').addEventListener('click', function () { $('dateIn').value = isoDat
 $('tmrBtn').addEventListener('click', function () { var d = new Date(); d.setDate(d.getDate() + 1); $('dateIn').value = isoDate(d); render(); });
 
 var SCAN_BASE = 'https://www.angadi.farm/admin/delivery-scan.html?o=';
-function printLabels(narrow) {
-  var list = ordersForDate($('dateIn').value).filter(function (o) { return !isUnpaid(o) && !isDelivered(o); });
+function printLabels(narrow, oid) {
+  var list = ordersForDate($('dateIn').value).filter(function (o) { return !isUnpaid(o) && !isDelivered(o) && (!oid || o.order_id === oid); });
+  if (!list.length) { alert('Nothing to print for this bag.'); return; }
   $('labels').innerHTML = list.map(function (o) {
     var c = cust(o), qr = '';
     try { qr = AngadiQR.svg(SCAN_BASE + encodeURIComponent(o.order_id || o.orderId), { ecc: 'M', border: 1 }); } catch (e) {}
@@ -491,7 +494,10 @@ function printLabels(narrow) {
   var pg = document.getElementById('pageSize'); if (!pg) { pg = document.createElement('style'); pg.id = 'pageSize'; document.head.appendChild(pg); }
   pg.textContent = narrow ? '@page{size:58mm auto;margin:0}' : '';
   document.body.classList.add('print-labels');
-  var done = function () { document.body.classList.remove('print-labels'); pg.textContent = ''; window.removeEventListener('afterprint', done); };
+  var done = function () {
+    document.body.classList.remove('print-labels'); pg.textContent = ''; window.removeEventListener('afterprint', done);
+    if (oid) { var t = tk(oid); if (!t.loaded) { t.loaded = true; saveTicks(); render(); } } // single bag printed -> mark labelled
+  };
   window.addEventListener('afterprint', done);
   window.print();
 }
