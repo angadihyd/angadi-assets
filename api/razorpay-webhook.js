@@ -19,6 +19,7 @@
 // ═══════════════════════════════════════════════════════════════
 
 const crypto = require('crypto');
+const { notifyOrderPlaced } = require('./_lib/order-placed');
 
 function readRaw(req) {
   return new Promise((resolve, reject) => {
@@ -29,9 +30,9 @@ function readRaw(req) {
   });
 }
 
-async function patchOrder(supaUrl, key, rzpOrderId, fields) {
+async function patchOrder(supaUrl, key, rzpOrderId, fields, extraFilter = '') {
   const r = await fetch(
-    `${supaUrl}/rest/v1/orders?razorpay_order_id=eq.${encodeURIComponent(rzpOrderId)}`,
+    `${supaUrl}/rest/v1/orders?razorpay_order_id=eq.${encodeURIComponent(rzpOrderId)}${extraFilter}`,
     {
       method: 'PATCH',
       headers: {
@@ -178,13 +179,16 @@ module.exports = async (req, res) => {
       // payment attempt. If the money then actually arrives, it is a prepaid
       // order again — otherwise the delivery partner would still ask for cash.
       payment: 'razorpay',
-    });
+    }, '&status=neq.paid&status=neq.cancelled');
     if (!upd.ok) {
       const txt = await upd.text();
       console.error('Failed to mark paid', upd.status, txt);
       res.status(500).json({ error: 'Update failed' });
       return;
     }
+    // Rows come back only if this call flipped the order (verify-payment may have won the race).
+    const flipped = await upd.json().catch(() => []);
+    if (Array.isArray(flipped) && flipped[0]) await notifyOrderPlaced(flipped[0]);
   } catch (e) {
     console.error('Webhook processing error', e);
     res.status(500).json({ error: 'Processing error' });

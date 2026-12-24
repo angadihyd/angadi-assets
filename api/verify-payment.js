@@ -17,6 +17,7 @@
 // ═══════════════════════════════════════════════════════════════
 
 const crypto = require('crypto');
+const { notifyOrderPlaced } = require('./_lib/order-placed');
 
 function readJson(req) {
   return new Promise((resolve, reject) => {
@@ -77,7 +78,7 @@ module.exports = async (req, res) => {
           'apikey': SUPABASE_SERVICE_ROLE_KEY,
           'Authorization': `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
           'Content-Type': 'application/json',
-          'Prefer': 'return=minimal',
+          'Prefer': 'return=representation',
         },
         // payment:'razorpay' because the order may have been switched to
         // pay-on-delivery after an earlier failed attempt — if the money then
@@ -89,6 +90,11 @@ module.exports = async (req, res) => {
       const txt = await r.text();
       console.error('verify-payment: Supabase update failed', r.status, txt);
       // Payment is genuinely verified; the webhook will reconcile. Still report success.
+    } else {
+      // Only the request that actually flipped the order to paid gets rows back,
+      // so the customer is messaged once even if the webhook races this call.
+      const rows = await r.json().catch(() => []);
+      if (Array.isArray(rows) && rows[0]) await notifyOrderPlaced(rows[0]);
     }
   } catch (e) {
     console.error('verify-payment: Supabase error', e);

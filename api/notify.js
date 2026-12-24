@@ -3,6 +3,10 @@
 //   - New order (INSERT)            → push to all admins
 //   - Order becomes 'ready' (UPDATE)→ push to all delivery partners
 // Required Vercel env vars: VAPID_PUBLIC, VAPID_PRIVATE, (optional) VAPID_SUBJECT
+// ORDER_WEBHOOK_SECRET: once set, requests must send the same value in an
+// `x-webhook-secret` header (added on the Supabase webhook). Until it is set,
+// unsigned requests are accepted so no order notification is lost in rollout.
+const crypto = require('crypto');
 const webpush = require('web-push');
 
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://ijvkvgmzjjhwvrwtladj.supabase.co';
@@ -14,6 +18,15 @@ const VAPID_PUBLIC  = process.env.VAPID_PUBLIC  || 'BPiQcgEVyRxp96djwa3O-eX7XSOv
 const VAPID_PRIVATE = process.env.VAPID_PRIVATE;
 if (VAPID_PRIVATE) {
   webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:angadihyd@gmail.com', VAPID_PUBLIC, VAPID_PRIVATE);
+}
+
+function authorized(req) {
+  const secret = (process.env.ORDER_WEBHOOK_SECRET || '').trim();
+  if (!secret) return true;
+  // Hash both sides so timingSafeEqual gets equal-length buffers.
+  const hash = v => crypto.createHash('sha256').update(v).digest();
+  const given = String((req.headers && req.headers['x-webhook-secret']) || '').trim();
+  return crypto.timingSafeEqual(hash(given), hash(secret));
 }
 
 async function subsFor(role) {
@@ -30,6 +43,12 @@ async function deleteSub(endpoint) {
 
 module.exports = async (req, res) => {
   try {
+    if (!authorized(req)) {
+      // Shows in Vercel logs if the two values ever stop matching.
+      console.warn('notify: rejected request with missing or wrong x-webhook-secret');
+      res.status(401).json({ error: 'unauthorized' });
+      return;
+    }
     if (!VAPID_PRIVATE) { res.status(200).json({ error: 'VAPID_PRIVATE env not set on Vercel' }); return; }
     if (!DB_KEY) { res.status(200).json({ error: 'SUPABASE_SERVICE_ROLE_KEY env not set on Vercel' }); return; }
     const payload = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});

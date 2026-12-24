@@ -19,6 +19,7 @@
 // ═══════════════════════════════════════════════════════════════
 
 const { findUnpaidDues, duesMessage } = require('./_lib/cod-dues');
+const { notifyOrderPlaced } = require('./_lib/order-placed');
 
 // ── Fallback prices if the products table is unreachable ──
 // Only currently-active products belong here — this list is used when the
@@ -146,7 +147,7 @@ module.exports = async (req, res) => {
     res.status(400).json({ error: 'Please enter a valid email address — you use it with your phone number to see your orders later.' });
     return;
   }
-  const normalisedCustomer = { ...(customer || {}), name: customerName, phone: phone10, email: customerEmail };
+  const normalisedCustomer = { ...(customer || {}), name: customerName, phone: phone10, email: customerEmail, source: 'website' };
 
   // ── Load the live catalog (source of truth for prices) ──
   // The query filters active=true, so a disabled product is simply ABSENT from
@@ -401,6 +402,11 @@ module.exports = async (req, res) => {
       res.status(500).json({ error: 'Could not save order. Please try again or order on WhatsApp.' });
       return;
     }
+    // WhatsApp + email confirmation (never throws; a failed send must not fail the order).
+    await notifyOrderPlaced({
+      order_id: orderId, items: validatedItems, subtotal, delivery, discount, total, payment: 'cod',
+      customer: { ...normalisedCustomer, delivery_date: deliveryDate },
+    });
     res.status(200).json({ cod: true, orderId, subtotal, delivery, discount, total });
     return;
   }

@@ -12,17 +12,33 @@
 //  {{1}}: {{2}}"). If that template isn't approved yet, the send fails
 //  quietly and is logged.
 //
-//  Only orders with customer.source === 'whatsapp' are messaged.
+//  Orders with customer.source === 'whatsapp' get every status message.
+//  Orders with customer.source === 'website' (set by api/create-order.js) get
+//  only the 'placed' confirmation. Admin-added orders are never messaged.
 //  Never throws: a failed WhatsApp send must not fail the status change.
 // ═══════════════════════════════════════════════════════════════
 
 const GRAPH_VERSION = 'v25.0';
 
 function rupees(n) { return '₹' + Math.round(Number(n || 0)).toLocaleString('en-IN'); }
+function formatDay(d) {
+  try { return new Date(`${d}T00:00:00+05:30`).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'short' }); }
+  catch { return String(d); }
+}
+function itemLines(o) {
+  return (Array.isArray(o.items) ? o.items : []).map((i) => `• ${i.name} × ${i.qty}`).join('\n');
+}
+function waNumber(p) {
+  const d = String(p || '').replace(/\D/g, '');
+  return d.length === 10 ? '91' + d : d;
+}
 function paidOnline(o) { return o.payment !== 'cod' && !!o.payment_id; }
 
 const MESSAGES = {
   en: {
+    placed: (o) => `✅ Thank you! Your Angadi order *${o.order_id}* is confirmed.\n\n${itemLines(o)}\n\n*Total: ${rupees(o.total)}* (${paidOnline(o) ? 'paid online' : 'pay on delivery'})`
+      + ((o.customer || {}).delivery_date ? `\n🗓 Delivery: ${formatDay(o.customer.delivery_date)}` : '')
+      + `\n\nWe'll message you here when it's out for delivery. 🐐`,
     cancelled: (o) => `❌ Your Angadi order *${o.order_id}* has been *cancelled*.\n\nIf this was a mistake, type *hi* to order again, or *talk* to reach our team.`,
     confirmed: (o) => `👍 Your Angadi order *${o.order_id}* is confirmed and will be prepared for delivery.`,
     preparing: (o) => `🔪 Your order *${o.order_id}* is being freshly prepared.`,
@@ -41,6 +57,7 @@ const MESSAGES = {
 };
 // Short words for the template's {{2}} (outside the 24 h window).
 const SHORT = {
+  placed: 'confirmed — we will message you when it is out for delivery',
   cancelled: 'cancelled', confirmed: 'confirmed', preparing: 'being prepared',
   out_for_delivery: 'out for delivery', delivered: 'delivered — thank you!',
 };
@@ -55,6 +72,7 @@ async function graphSend(payload) {
     method: 'POST',
     headers: { Authorization: `Bearer ${META_ACCESS_TOKEN}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ messaging_product: 'whatsapp', ...payload }),
+    signal: AbortSignal.timeout(7000),
   });
   if (!r.ok) console.error('WA status notify failed', r.status, await r.text());
   return r.ok;
@@ -77,11 +95,12 @@ async function notifyWhatsAppStatus(order, status) {
     const { META_ACCESS_TOKEN, META_PHONE_NUMBER_ID } = process.env;
     if (!META_ACCESS_TOKEN || !META_PHONE_NUMBER_ID || !order) return false;
     const c = order.customer || {};
-    if (c.source !== 'whatsapp' || !c.phone) return false;
+    const web = c.source === 'website' && status === 'placed';
+    if ((c.source !== 'whatsapp' && !web) || !c.phone) return false;
     const lang = c.lang === 'te' ? 'te' : 'en';
     const make = MESSAGES[lang][status];
     if (!make) return false;
-    const to = String(c.phone);
+    const to = waNumber(c.phone);
     const text = make(order);
 
     let ok;
