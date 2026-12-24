@@ -69,12 +69,6 @@ td.num{text-align:right;font-weight:700;white-space:nowrap;} td.pend{text-align:
 .label .lq svg{width:112px;height:112px;display:block;}
 .label .pr{display:flex;justify-content:space-between;gap:8px;}
 .label .tl{border-top:1px solid #000;margin-top:3px;padding-top:3px;font-weight:800;font-size:15px;display:flex;justify-content:space-between;}
-.label.s58{display:block;width:48mm;border:none;border-radius:0;padding:1.5mm 0 2mm;margin:0 auto;font-size:11px;line-height:1.25;page-break-after:always;break-after:page;}
-.label.s58 .lg{width:34mm;height:34mm;display:block;margin:-3mm auto -2mm;filter:grayscale(1) contrast(1.25);}
-.label.s58 .big{font-size:14px;} .label.s58 .tl{font-size:14px;border-top:1px dashed #000;}
-.label.s58 .lq{width:auto;margin-top:2mm;font-size:9px;} .label.s58 .lq svg{width:34mm;height:34mm;margin:0 auto;}
-.label.s58 .lt>div{word-break:break-word;}
-.label.s58 .pr span:last-child{white-space:nowrap;flex-shrink:0;}
 @media print{
   body{background:#fff;color:#000;padding:0;max-width:none;}
   body.print-labels #app{display:none;} body.print-labels #labels{display:block;}
@@ -109,6 +103,7 @@ td.num{text-align:right;font-weight:700;white-space:nowrap;} td.pend{text-align:
 
 <script src="admin-api.js"></script>
 <script src="qr.js"></script>
+<script src="sticker.js"></script>
 <script>
 var state = { orders: [], ticks: {}, loadedDate: '' };
 var $ = function (id) { return document.getElementById(id); };
@@ -287,7 +282,7 @@ async function render() {
     + tot.map(function (r) {
         return '<tr><td>' + esc(r.title) + '</td><td class="num">' + (r.ok ? qtyText(r.ok, r.unit) : '—') + '</td><td class="pend">' + (r.pend ? '+' + qtyText(r.pend, r.unit) : '') + '</td></tr>';
       }).join('')
-    + '</table><div class="row noprint" style="margin-top:.7rem;"><button class="btn" id="copyCut">Copy cut list</button><button class="btn" onclick="window.print()">Print sheet</button><button class="btn" id="printLabels">Print bag labels</button><button class="btn" id="printLabels58">Print 58 mm labels</button><span class="sub" style="margin:0 0 0 auto;" id="saveStat"></span></div></div>';
+    + '</table><div class="row noprint" style="margin-top:.7rem;"><button class="btn" id="copyCut">Copy cut list</button><button class="btn" onclick="window.print()">Print sheet</button><button class="btn" id="printLabels">Print bag labels</button><button class="btn" id="printLabels58">Print 50×25 stickers</button><span class="sub" style="margin:0 0 0 auto;" id="saveStat"></span></div></div>';
 
   // Needs attention
   var al = '';
@@ -482,11 +477,21 @@ var SCAN_BASE = 'https://www.angadi.farm/admin/delivery-scan.html?o=';
 function printLabels(narrow, oid) {
   var list = ordersForDate($('dateIn').value).filter(function (o) { return !isUnpaid(o) && !isDelivered(o) && (!oid || o.order_id === oid); });
   if (!list.length) { alert('Nothing to print for this bag.'); return; }
+  var mark = function () { if (oid) { var t = tk(oid); if (!t.loaded) { t.loaded = true; saveTicks(); render(); } } }; // single bag printed -> mark labelled
+  if (narrow) {
+    AngadiSticker.print(list.map(function (o) {
+      var c = cust(o), qr = '';
+      try { qr = AngadiQR.svg(SCAN_BASE + encodeURIComponent(o.order_id || o.orderId), { ecc: 'M', border: 1 }); } catch (e) {}
+      return { name: c.name || '', place: areaOf(o), cod: isCOD(o), amount: o.total, qr: qr,
+        items: (o.items || []).map(function (it) { return itemTitle(it) + ' ' + String(qtyLine(it)).replace(/<[^>]*>/g, ''); }) };
+    }), mark);
+    return;
+  }
   $('labels').innerHTML = list.map(function (o) {
     var c = cust(o), qr = '';
     try { qr = AngadiQR.svg(SCAN_BASE + encodeURIComponent(o.order_id || o.orderId), { ecc: 'M', border: 1 }); } catch (e) {}
     var fee = Number(o.delivery || 0), disc = Number(o.discount || 0);
-    return '<div class="label' + (narrow ? ' s58' : '') + '">' + (narrow ? '<img class="lg" src="../angadi/icon-512.png" alt="Angadi">' : '') + '<div class="lt"><div class="big">' + esc(areaOf(o)) + ' · ' + esc(shortId(o.order_id)) + '</div>'
+    return '<div class="label"><div class="lt"><div class="big">' + esc(areaOf(o)) + ' · ' + esc(shortId(o.order_id)) + '</div>'
       + '<div><b>' + esc(c.name || '') + '</b> · ' + esc(phoneOf(o)) + (c.slot ? ' · ' + esc(c.slot) : '') + '</div>'
       + '<div>' + esc(addrText(o)) + '</div>'
       + '<div style="margin-top:4px;">' + (o.items || []).map(function (it) { return '<div class="pr"><span>☐ ' + esc(itemTitle(it)) + ' — <b>' + qtyLine(it) + '</b></span><span>' + money(it.price) + '</span></div>'; }).join('') + '</div>'
@@ -496,15 +501,13 @@ function printLabels(narrow, oid) {
       + '<div class="lq">' + qr + '<div>Delivery partner:<br>scan after delivery</div></div>'
       + '</div>';
   }).join('') || '<p>No bags to label.</p>';
-  var pg = document.getElementById('pageSize'); if (!pg) { pg = document.createElement('style'); pg.id = 'pageSize'; document.head.appendChild(pg); }
-  pg.textContent = narrow ? '@page{size:58mm auto;margin:0}' : '';
   document.body.classList.add('print-labels');
   var done = function () {
-    document.body.classList.remove('print-labels'); pg.textContent = ''; window.removeEventListener('afterprint', done);
-    if (oid) { var t = tk(oid); if (!t.loaded) { t.loaded = true; saveTicks(); render(); } } // single bag printed -> mark labelled
+    document.body.classList.remove('print-labels'); window.removeEventListener('afterprint', done);
+    mark();
   };
   window.addEventListener('afterprint', done);
-  Promise.all(Array.prototype.map.call(document.querySelectorAll('#labels .lg'), function (im) { return im.decode().catch(function () {}); })).then(function () { window.print(); });
+  window.print();
 }
 
 if (AdminAPI.isAdmin()) load();
