@@ -14,11 +14,13 @@
 //
 //  Orders with customer.source === 'whatsapp' get every status message.
 //  Orders with customer.source === 'website' (set by api/create-order.js) get
-//  only the 'placed' confirmation. Admin-added orders are never messaged.
+//  'placed', 'out_for_delivery' and 'delivered'. Admin-added orders are never messaged.
 //  Never throws: a failed WhatsApp send must not fail the status change.
 // ═══════════════════════════════════════════════════════════════
 
 const GRAPH_VERSION = 'v25.0';
+// Website orders get these messages (WhatsApp-bot orders get all of them).
+const WEB_STATUSES = ['placed', 'out_for_delivery', 'delivered'];
 
 function rupees(n) { return '₹' + Math.round(Number(n || 0)).toLocaleString('en-IN'); }
 function formatDay(d) {
@@ -111,7 +113,7 @@ async function notifyWhatsAppStatus(order, status) {
     const { META_ACCESS_TOKEN, META_PHONE_NUMBER_ID } = process.env;
     if (!META_ACCESS_TOKEN || !META_PHONE_NUMBER_ID || !order) return false;
     const c = order.customer || {};
-    const web = c.source === 'website' && status === 'placed';
+    const web = c.source === 'website' && WEB_STATUSES.includes(status);
     if ((c.source !== 'whatsapp' && !web) || !c.phone) return false;
     const lang = c.lang === 'te' ? 'te' : 'en';
     const make = MESSAGES[lang][status];
@@ -157,4 +159,4 @@ async function notifyWhatsAppStatus(order, status) {
   }
 }
 
-module.exports = { notifyWhatsAppStatus, MESSAGES };
+module.exports = { notifyWhatsAppStatus, MESSAGES, graphSend, windowOpen, rupees };

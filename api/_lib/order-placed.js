@@ -11,7 +11,7 @@
 //
 //  Never throws: a failed message must not fail the order.
 // ═══════════════════════════════════════════════════════════════
-const { notifyWhatsAppStatus } = require('./wa-notify');
+const { notifyWhatsAppStatus, graphSend, windowOpen } = require('./wa-notify');
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const rs = (n) => '₹' + Math.round(Number(n || 0)).toLocaleString('en-IN');
@@ -67,9 +67,33 @@ async function sendOrderEmail(order) {
   } catch (e) { console.error('order email error', e); return false; }
 }
 
-// WhatsApp + email together; each independent.
+// WhatsApp alert to the owner (ADMIN_WHATSAPP_NUMBER) for every new website
+// order, like the bot does for WhatsApp orders. Free text if the owner messaged
+// the bot in the last 24 h, otherwise the approved `new_order_alert` template.
+async function alertAdmin(order) {
+  try {
+    const admin = String(process.env.ADMIN_WHATSAPP_NUMBER || '').replace(/\D/g, '');
+    if (!admin || !process.env.META_ACCESS_TOKEN || !process.env.META_PHONE_NUMBER_ID) return false;
+    const c = order.customer || {};
+    const a = (c.address && typeof c.address === 'object') ? c.address : {};
+    const where = [a.flat, a.landmark, a.area].filter(Boolean).join(', ') || (typeof c.address === 'string' ? c.address : '');
+    const paid = order.payment !== 'cod' && !!order.payment_id;
+    const text = `🆕 *New website order* ${order.order_id}\n`
+      + (order.items || []).map((i) => `• ${i.name} × ${i.qty}`).join('\n')
+      + `\n*Total: ${rs(order.total)}* · ${paid ? 'Paid online' : 'Pay on delivery'}`
+      + `\n👤 ${c.name || ''} · ${c.phone || ''}`
+      + (where ? `\n📍 ${where}` : '')
+      + (c.delivery_date ? `\n🗓 ${day(c.delivery_date)}` : '')
+      + (a.mapsUrl ? `\n🗺 ${a.mapsUrl}` : '\n⚠️ NO MAP PIN — call the customer before delivery');
+    if (await windowOpen(admin)) { if (await graphSend({ to: admin, type: 'text', text: { body: text } })) return true; }
+    return await graphSend({ to: admin, type: 'template', template: { name: 'new_order_alert', language: { code: 'en' },
+      components: [{ type: 'body', parameters: [order.order_id, rs(order.total), a.area || 'website'].map((t) => ({ type: 'text', text: String(t) })) }] } });
+  } catch (e) { console.error('admin WhatsApp alert error', e); return false; }
+}
+
+// Customer WhatsApp + customer email + owner WhatsApp alert; each independent.
 async function notifyOrderPlaced(order) {
-  await Promise.allSettled([notifyWhatsAppStatus(order, 'placed'), sendOrderEmail(order)]);
+  await Promise.allSettled([notifyWhatsAppStatus(order, 'placed'), sendOrderEmail(order), alertAdmin(order)]);
 }
 
 module.exports = { notifyOrderPlaced, sendOrderEmail, buildEmail };
