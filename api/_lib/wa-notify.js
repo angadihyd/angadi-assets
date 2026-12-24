@@ -90,6 +90,22 @@ async function logOut(to, body) {
   } catch (e) { /* optional */ }
 }
 
+// WhatsApp may ACCEPT a free-form message to someone outside the 24 h window
+// and then fail to deliver it, so the template must be chosen up front.
+// Window open = the customer messaged us in the last 24 h.
+async function windowOpen(waId) {
+  try {
+    const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } = process.env;
+    if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return false;
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/wa_customers?wa_id=eq.${encodeURIComponent(waId)}&select=last_inbound_at&limit=1`, {
+      headers: { apikey: SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}` },
+      signal: AbortSignal.timeout(5000),
+    });
+    const row = r.ok ? (await r.json())[0] : null;
+    return !!(row && row.last_inbound_at && Date.now() - new Date(row.last_inbound_at).getTime() < 23.5 * 3600 * 1000);
+  } catch (e) { return false; }
+}
+
 async function notifyWhatsAppStatus(order, status) {
   try {
     const { META_ACCESS_TOKEN, META_PHONE_NUMBER_ID } = process.env;
@@ -102,6 +118,20 @@ async function notifyWhatsAppStatus(order, status) {
     if (!make) return false;
     const to = waNumber(c.phone);
     const text = make(order);
+
+    const tpl = () => graphSend({
+      to, type: 'template',
+      template: { name: 'order_update', language: { code: 'en' }, components: [{ type: 'body', parameters: [
+        { type: 'text', text: String(order.order_id) }, { type: 'text', text: SHORT[status] || status },
+      ] }] },
+    });
+
+    // Window closed → approved template straight away (no silent undelivered text).
+    if (!(await windowOpen(to))) {
+      const t = await tpl();
+      if (t) await logOut(to, `[template order_update] ${order.order_id}: ${SHORT[status] || status}`);
+      return t;
+    }
 
     let ok;
     if (status === 'delivered') {
@@ -118,12 +148,7 @@ async function notifyWhatsAppStatus(order, status) {
     if (ok) { await logOut(to, text); return true; }
 
     // Probably outside the 24 h window → approved template.
-    const tplOk = await graphSend({
-      to, type: 'template',
-      template: { name: 'order_update', language: { code: 'en' }, components: [{ type: 'body', parameters: [
-        { type: 'text', text: String(order.order_id) }, { type: 'text', text: SHORT[status] || status },
-      ] }] },
-    });
+    const tplOk = await tpl();
     if (tplOk) await logOut(to, `[template order_update] ${order.order_id}: ${SHORT[status] || status}`);
     return tplOk;
   } catch (e) {
