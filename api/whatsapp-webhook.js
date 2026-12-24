@@ -45,6 +45,7 @@ const handleRazorpayPaymentLink = require('./_lib/wa-payment-webhook');
 const { checkPaymentLink } = handleRazorpayPaymentLink;
 const { t } = require('./_lib/wa-i18n');
 const waLogin = require('./_lib/wa-login');
+const waOrderConfirm = require('./_lib/wa-order-confirm');
 
 const COD_LIMIT = 5000; // ₹ — matches the website's COD limit
 const RESTART_WORDS = ['hi', 'hello', 'hey', 'menu', 'order', 'start'];
@@ -1511,6 +1512,23 @@ module.exports = async (req, res) => {
       : userInput.kind === 'form' ? `[form] ${['name', 'address', 'slot', 'pay'].map((k) => userInput.value[k]).filter(Boolean).join(' · ')}`
       : (msg.type === 'interactive' ? `[tapped] ${msg.interactive?.list_reply?.title || msg.interactive?.button_reply?.title || ''}` : msg.type === 'button' ? `[tapped] ${msg.button?.text || ''}` : `[${msg.type}]`);
     userInput.profileName = String(value?.contacts?.[0]?.profile?.name || '').slice(0, 60);
+
+    // "Confirm on WhatsApp" button on the website order page: reply with the
+    // order confirmation (only to the number that placed the order).
+    if (userInput.kind === 'text' && waOrderConfirm.isOrderConfirmRequest(userInput.value)) {
+      const [claimed, confirmText] = await Promise.all([
+        claimMessage(env, msg.id),
+        waOrderConfirm.buildReply(env, from, userInput.value),
+      ]);
+      if (!claimed) { res.status(200).json({ ok: true, duplicate: true }); return; }
+      track(logMessage(env, from, 'in', 'customer', msg.type, inText));
+      track(sbUpsert(env, '/rest/v1/wa_customers', [{ wa_id: from, last_inbound_at: new Date().toISOString() }]));
+      await sendMessage(env, from, { type: 'text', text: { body: confirmText, preview_url: false } }, { noLog: true });
+      track(logMessage(env, from, 'out', 'bot', 'text', '[order confirmation sent]'));
+      await Promise.all(bgJobs.splice(0));
+      res.status(200).json({ ok: true });
+      return;
+    }
 
     // "Login with WhatsApp" from the website: reply with a one-time login link.
     // Fast path: skips the ordering-flow reads, and builds the link while the

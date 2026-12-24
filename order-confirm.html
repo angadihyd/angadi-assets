@@ -351,7 +351,7 @@ footer{background:var(--ink-2);border-top:1px solid var(--border);padding:3rem 4
 
     <p class="confirm-sub" id="confirmSub">
       Thank you for your order! We're sourcing your fresh meat right now.
-      <strong>You'll receive a WhatsApp confirmation shortly.</strong>
+      <strong>Tap “Get confirmation on WhatsApp” below to receive it instantly.</strong>
     </p>
 
     <!-- Order ID -->
@@ -376,7 +376,7 @@ footer{background:var(--ink-2);border-top:1px solid var(--border);padding:3rem 4
     <div class="confirm-ctas">
       <a href="my-orders.html" class="btn-ghost">Track Your Order</a>
       <a href="#" class="btn-ghost" id="invoiceBtn" target="_blank">Download Invoice</a>
-      <a href="#" class="btn-whatsapp" id="waConfirmBtn" target="_blank">View on WhatsApp</a>
+      <a href="#" class="btn-whatsapp" id="waConfirmBtn" target="_blank">Get confirmation on WhatsApp</a>
       <a href="shop.html" class="btn-primary">Shop Again →</a>
     </div>
 
@@ -616,12 +616,12 @@ function render(){
 
   // ── Hero subtitle
   document.getElementById('confirmSub').innerHTML = isCOD
-    ? `Your order is confirmed! <strong>Keep ${fmt(order.total)} ready</strong> for the delivery partner. You'll get a WhatsApp update when we're on the way.`
-    : `Payment received! <strong>We're preparing your order now.</strong> You'll receive a WhatsApp update when your order is out for delivery.`;
+    ? `Your order is confirmed! <strong>Keep ${fmt(order.total)} ready</strong> for the delivery partner. Tap “Get confirmation on WhatsApp” for your confirmation message; we'll update you when we're on the way.`
+    : `Payment received! <strong>We're preparing your order now.</strong> Tap “Get confirmation on WhatsApp” for your confirmation message; we'll update you when it's out for delivery.`;
 
   // ── WhatsApp confirmation link
   const waMsg = `Hi! My Angadi order ${order.orderId} is confirmed.\n\nItems: ${items.map(i=>i.name.split(' · ')[0]+' ×'+i.qty).join(', ')}\nTotal: ${fmt(order.total)}\nSlot: ${slot}`;
-  document.getElementById('waConfirmBtn').href = `https://wa.me/919949950743?text=${encodeURIComponent(waMsg)}`;
+  document.getElementById('waConfirmBtn').href = `https://wa.me/916309250743?text=${encodeURIComponent(waMsg)}`;
   document.getElementById('shareWA').href = `https://wa.me/?text=${encodeURIComponent('Check out Angadi — fresh village meat delivered in Hyderabad! https://angadi.in')}`;
 
   // ── Timeline
