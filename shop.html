@@ -1442,6 +1442,8 @@ function esc(s){ return (s||'').replace(/'/g,"\\'"); }
 
 // Cut options + fully-custom quantity (grams / egg count)
 const CUTS = { goat:['Curry Cut','Biryani Cut','Boneless','Keema'], chicken:['Curry Cut','Biryani Cut','Boneless'], fish:['Whole','Cleaned & Cut'] };
+// Sold as they are — curry/biryani/boneless/keema makes no sense for these
+const NO_CUTS = ['goat-heart','goat-spleen-thilli','goat-blood','mutton-bones','goat-liver','goat-head','goat-legs','bain','boti-set'];
 const PRODUCTS_BY_SLUG = {};
 
 function qtyConf(p){
@@ -1478,7 +1480,7 @@ function optsHTML(p){
       + `<button type="button" onclick="${stop}cardStep('${p.slug}',1)">+</button></div>`;
   }
   var c = '';
-  if (CUTS[p.category]) {
+  if (CUTS[p.category] && !NO_CUTS.includes(p.slug)) {
     c = `<select class="card-sel" id="c-${p.slug}" onclick="${stop}" onchange="${stop}">`
       + CUTS[p.category].map((x,i)=>`<option ${i===0?'selected':''}>${x}</option>`).join('') + `</select>`;
   }
