@@ -1404,7 +1404,7 @@ function renderProduct(p) {
       </div>
       <div style="font-size:0.74rem;color:rgba(246,237,216,0.4);margin-top:0.35rem;">Type any amount${p.unit==='egg'?'':' — e.g. 750 g, 1250 g'}</div>`
     : `
-      <div class="option-label" id="weightLabel">Weight: <span>${p.weights[0]||''}</span></div>
+      <div class="option-label" id="weightLabel">${p.weights.length?'Weight':'Size'}: <span>${p.weights[0]||p.unit||''}</span></div>
       <div class="weight-options">${weightsHTML}</div>`;
 
   const cutsHTML = p.cuts.length ? `
@@ -1430,7 +1430,7 @@ function renderProduct(p) {
         ` : `
           <img src="${p.mainImg}" alt="${p.name}" class="main-photo" id="mainPhoto">
         `}
-        <div class="media-badge">${p.badge}</div>
+        ${p.badge?`<div class="media-badge">${p.badge}</div>`:''}
         ${freshBadge}
       </div>
       ${p.thumbs.length > 1 ? `<div class="product-thumbs" id="thumbsRow">${thumbsHTML}</div>` : ''}
@@ -1439,7 +1439,7 @@ function renderProduct(p) {
     <!-- RIGHT INFO -->
     <div class="product-info">
       <div class="product-eyebrow">${p.category.charAt(0).toUpperCase()+p.category.slice(1)}</div>
-      <div class="product-name-te">${p.nameTE}</div>
+      ${p.nameTE?`<div class="product-name-te">${p.nameTE}</div>`:''}
       <h1 class="product-name-main">${p.name}</h1>
       <div class="product-rating" id="ratingSummary">
         <div class="stars" id="ratingStars"><span>★</span><span>★</span><span>★</span><span>★</span><span>★</span></div>
@@ -1891,7 +1891,7 @@ function renderRelated(pid){
       <a href="product-detail.html?id=${rp.id}" class="related-card fade-up">
         <div class="related-img" style="position:relative;">${mediaHTML}</div>
         <div class="related-body">
-          <div class="related-name-te">${rp.nameTE}</div>
+          <div class="related-name-te">${rp.nameTE||''}</div>
           <div class="related-name">${rp.name}</div>
           <div class="related-footer">
             <div>
