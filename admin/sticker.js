@@ -87,19 +87,36 @@
     font(31, 800); g.fillText('₹' + Number(b.amount || 0).toLocaleString('en-IN'), 16 + lw, 189);
     return c;
   }
+  // Opens the sticker on screen. Press-and-hold saving works even where the share menu or
+  // downloads are blocked (installed app, WhatsApp/Instagram browser), so it is the main route.
   function saveImage(b, fileName) {
-    return new Promise(function (ok, no) { canvas(b).toBlob(function (x) { x ? ok(x) : no(new Error('no image')); }, 'image/png'); }).then(function (blob) {
-      var file = new File([blob], fileName, { type: 'image/png' });
-      var phone = window.matchMedia('(pointer: coarse)').matches;
-      var download = function () {
-        var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fileName;
-        document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+    return new Promise(function (ok, no) {
+      var url = canvas(b).toDataURL('image/png'), bin = atob(url.split(',')[1]), bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      var file = new File([bytes], fileName, { type: 'image/png' });
+      var old = document.getElementById('stickerView'); if (old) old.remove();
+      var v = document.createElement('div'); v.id = 'stickerView'; v.setAttribute('role', 'dialog'); v.setAttribute('aria-label', 'Sticker image');
+      v.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:16px;box-sizing:border-box';
+      var btn = 'width:100%;max-width:480px;padding:14px;border:0;border-radius:10px;font:700 16px Arial,sans-serif;text-align:center;text-decoration:none;box-sizing:border-box;cursor:pointer;';
+      v.innerHTML = '<img alt="Sticker" style="width:100%;max-width:480px;background:#fff;-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto">'
+        + '<div style="color:#fff;font:700 17px/1.4 Arial,sans-serif;text-align:center">Press and hold the sticker,<br>then tap “Save to Photos” or “Download image”</div>'
+        + '<button type="button" data-s="share" style="' + btn + 'background:#fff;color:#000">Share / Save</button>'
+        + '<a data-s="down" style="' + btn + 'background:#444;color:#fff">Download</a>'
+        + '<button type="button" data-s="close" style="' + btn + 'background:transparent;color:#fff">Close</button>'
+        + '<div data-s="msg" role="status" style="color:#ffd27a;font:15px/1.4 Arial,sans-serif;text-align:center;min-height:21px"></div>';
+      var el = function (n) { return v.querySelector('[data-s="' + n + '"]'); };
+      v.querySelector('img').src = url;
+      el('down').href = url; el('down').download = fileName;
+      var can = false; try { can = !!(navigator.canShare && navigator.canShare({ files: [file] })); } catch (e) {}
+      if (!can) el('share').remove();
+      else el('share').onclick = function () {
+        navigator.share({ files: [file] }).catch(function (e) {
+          if (e.name !== 'AbortError') el('msg').textContent = 'Share did not open. Press and hold the sticker to save it.';
+        });
       };
-      // Phones: share menu has "Save Image" → goes to Photos, where the label app can find it.
-      if (phone && navigator.canShare && navigator.canShare({ files: [file] })) {
-        return navigator.share({ files: [file] }).catch(function (e) { if (e.name !== 'AbortError') download(); });
-      }
-      download();
+      el('close').onclick = function () { v.remove(); };
+      v.addEventListener('click', function (e) { if (e.target === v) v.remove(); });
+      document.body.appendChild(v); ok();
     });
   }
   window.AngadiSticker = {
