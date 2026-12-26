@@ -51,48 +51,65 @@
   function bestQr(text, room) { // biggest whole-dot squares that fit; M error correction unless L prints larger
     var pick = null;
     ['M', 'L'].forEach(function (ecc) {
-      var q = AngadiQR.build(text, ecc), dot = Math.floor(room / (q.size + 2));
+      var q = AngadiQR.build(text, ecc), dot = Math.floor(room / q.size);
       if (!pick || dot > pick.dot) pick = { q: q, dot: dot };
     });
     return pick;
   }
-  // b: as in html(), plus qrText (the link itself)
+  // b: as in html(), plus qrText (the short link itself). The QR fills the label height, because
+  // label apps soften inserted pictures and small squares then stop scanning.
   function canvas(b) {
     var K = 3, c = document.createElement('canvas'); c.width = 400 * K; c.height = 200 * K;
     var g = c.getContext('2d'); g.scale(K, K);
     var font = function (px, w) { g.font = (w || 700) + ' ' + px + 'px Arial, sans-serif'; };
     g.fillStyle = '#fff'; g.fillRect(0, 0, 400, 200); g.fillStyle = '#000'; g.textBaseline = 'alphabetic';
-    var x = 16;
-    if (logo.complete && logo.naturalWidth) {
-      g.save(); g.beginPath(); g.rect(x, 7, 48, 38); g.clip(); g.filter = 'grayscale(1) contrast(1.4)';
-      g.drawImage(logo, x - 13, 7 - 9, 74, 74); g.restore(); x += 56;
-    }
-    font(26, 800); g.fillText('ANGADI', x, 36);
-    var px = x + g.measureText('ANGADI').width + 12;
-    font(20); g.textAlign = 'right'; g.fillText(fit(g, b.place, 384 - px), 384, 35); g.textAlign = 'left';
-    g.fillRect(16, 47, 368, 2);
-    var textW = 368;
+    var W = 368;
     if (b.qrText) {
-      var r = bestQr(b.qrText, 146), side = r.q.size * r.dot, qx = 384 - side, qy = 52 + Math.floor((146 - side) / 2);
+      var r = bestQr(b.qrText, 176), side = r.q.size * r.dot, qx = 388 - side, qy = Math.floor((200 - side) / 2);
       for (var i = 0; i < r.q.size; i++) for (var j = 0; j < r.q.size; j++) if (r.q.modules[i][j]) g.fillRect(qx + j * r.dot, qy + i * r.dot, r.dot, r.dot);
-      textW = qx - 16 - 4 * r.dot;
+      W = qx - 14 - 3 * r.dot;
     }
-    font(25); g.fillText(fit(g, b.name, textW), 16, 74);
-    font(15, 800); g.fillText('FREE RANGE', 16, 92);
-    var items = (b.items || []).map(shortName);
+    var x = 14;
+    if (logo.complete && logo.naturalWidth) {
+      g.save(); g.beginPath(); g.rect(x, 10, 48, 38); g.clip(); g.filter = 'grayscale(1) contrast(1.4)';
+      g.drawImage(logo, x - 13, 1, 74, 74); g.restore(); x += 54;
+    }
+    font(26, 800); g.fillText('ANGADI', x, 31); font(13, 800); g.fillText('FREE RANGE', x, 45);
+    g.fillRect(14, 50, W, 2);
+    font(25, 800); g.fillText(fit(g, b.name, W), 14, 77);
+    font(18); g.fillText(fit(g, b.place, W), 14, 98);
+    var items = (b.items || []).map(function (t) { return shortName(t).replace(/\s*\(\d+ × [^)]*\)$/, '').replace(' — ', ', '); });
     if (items.length > 3) items = items.slice(0, 2).concat('+ ' + (items.length - 2) + ' more items');
-    font(19, 700); items.forEach(function (t, n) { g.fillText(fit(g, t, textW), 16, 114 + n * 21); });
+    items.forEach(function (t, n) { // shrink long lines: the quantity is at the end and must never be cut off
+      var size = 18; font(size); while (size > 11 && g.measureText(t).width > W) font(--size);
+      if (g.measureText(t).width > W) { var m = t.match(/^(.*?)( [\d.]+ .*)$/); if (m) t = fit(g, m[1], W - g.measureText(m[2]).width) + m[2]; }
+      g.fillText(t, 14, 120 + n * 19, W);
+    });
     var label = b.cod ? 'COLLECT' : 'PAID';
-    font(17, 800); g.fillText(label, 16, 189); var lw = g.measureText(label).width + 8;
-    font(31, 800); g.fillText('₹' + Number(b.amount || 0).toLocaleString('en-IN'), 16 + lw, 189);
+    font(14, 800); g.fillText(label, 14, 189); var lw = g.measureText(label).width + 5;
+    font(29, 800); g.fillText('₹' + Number(b.amount || 0).toLocaleString('en-IN'), 14 + lw, 189);
     return c;
+  }
+  // PNG bytes marked with the real print size (1200 px = 50 mm), for apps that respect it.
+  function pngBytes(c) {
+    var bin = atob(c.toDataURL('image/png').split(',')[1]), src = new Uint8Array(bin.length), i;
+    for (i = 0; i < bin.length; i++) src[i] = bin.charCodeAt(i);
+    var chunk = new Uint8Array(21), dv = new DataView(chunk.buffer), perMetre = Math.round(c.width / 0.05);
+    dv.setUint32(0, 9); chunk.set([112, 72, 89, 115], 4); dv.setUint32(8, perMetre); dv.setUint32(12, perMetre); chunk[16] = 1; // pHYs
+    var crc = 0xFFFFFFFF;
+    for (i = 4; i < 17; i++) { crc ^= chunk[i]; for (var k = 0; k < 8; k++) crc = crc & 1 ? (crc >>> 1) ^ 0xEDB88320 : crc >>> 1; }
+    dv.setUint32(17, (crc ^ 0xFFFFFFFF) >>> 0);
+    var out = new Uint8Array(src.length + 21);
+    out.set(src.subarray(0, 33)); out.set(chunk, 33); out.set(src.subarray(33), 54); // right after the header block
+    return out;
   }
   // Opens the sticker on screen. Press-and-hold saving works even where the share menu or
   // downloads are blocked (installed app, WhatsApp/Instagram browser), so it is the main route.
   function saveImage(b, fileName) {
     return new Promise(function (ok, no) {
-      var url = canvas(b).toDataURL('image/png'), bin = atob(url.split(',')[1]), bytes = new Uint8Array(bin.length);
-      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      var bytes = pngBytes(canvas(b)), str = '';
+      for (var i = 0; i < bytes.length; i++) str += String.fromCharCode(bytes[i]);
+      var url = 'data:image/png;base64,' + btoa(str);
       var file = new File([bytes], fileName, { type: 'image/png' });
       var old = document.getElementById('stickerView'); if (old) old.remove();
       var v = document.createElement('div'); v.id = 'stickerView'; v.setAttribute('role', 'dialog'); v.setAttribute('aria-label', 'Sticker image');
@@ -121,6 +138,7 @@
   }
   window.AngadiSticker = {
     canvas: canvas,
+    pngBytes: pngBytes,
     saveImage: saveImage,
     html: html,
     print: function (list, done) {

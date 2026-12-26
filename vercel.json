@@ -21,6 +21,9 @@
       "schedule": "30 4 * * *"
     }
   ],
+  "redirects": [
+    { "source": "/b/:o", "destination": "/admin/delivery-scan.html?o=:o", "permanent": false }
+  ],
   "rewrites": [
     {
       "source": "/api/send-otp",

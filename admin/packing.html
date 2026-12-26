@@ -555,10 +555,11 @@ $('todayBtn').addEventListener('click', function () { $('dateIn').value = isoDat
 $('tmrBtn').addEventListener('click', function () { var d = new Date(); d.setDate(d.getDate() + 1); $('dateIn').value = isoDate(d); render(); });
 
 var SCAN_BASE = 'https://www.angadi.farm/admin/delivery-scan.html?o=';
+var SHORT_BASE = 'https://www.angadi.farm/b/'; // redirects to SCAN_BASE (vercel.json); shorter link = bigger QR squares
 function stickerData(o) {
   var c = cust(o), qr = '', link = SCAN_BASE + encodeURIComponent(o.order_id || o.orderId);
   try { qr = AngadiQR.svg(link, { ecc: 'M', border: 1 }); } catch (e) {}
-  return { name: c.name || '', place: areaOf(o), cod: isCOD(o), amount: o.total, qr: qr, qrText: link,
+  return { name: c.name || '', place: areaOf(o), cod: isCOD(o), amount: o.total, qr: qr, qrText: SHORT_BASE + encodeURIComponent(o.order_id || o.orderId),
     items: (o.items || []).map(function (it) { return itemTitle(it) + ' ' + String(qtyLine(it)).replace(/<[^>]*>/g, ''); }) };
 }
 function saveSticker(oid) {
