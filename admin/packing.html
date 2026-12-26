@@ -362,7 +362,7 @@ function orderCard(o) {
   if (pin) links += '<a target="_blank" rel="noopener" href="' + esc(pin) + '">📍 Open map</a>';
   else if (addrText(o)) links += '<a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(addrText(o) + ' ' + areaOf(o) + ' Hyderabad') + '">🔎 Search address</a>';
   if (ph) links += '<a href="tel:+91' + ph + '">📞 Call</a><a target="_blank" rel="noopener" href="https://wa.me/91' + ph + '">💬 WhatsApp</a>';
-  if (!isDelivered(o) && !isUnpaid(o)) links += '<button type="button" data-label1="1">🏷️ Print label</button>';
+  if (!isDelivered(o) && !isUnpaid(o)) links += '<button type="button" data-label1="1">🏷️ Print label</button><button type="button" data-stickerimg="1">🖼️ Save sticker image</button>';
   if (!isDelivered(o)) links += '<button type="button" data-pin="1">' + (pin ? '✏️ Change pin' : '➕ Paste pin') + '</button>';
   var noteTxt = c.notes ? '<div class="addr">📝 ' + esc(c.notes) + '</div>' : '';
   if (canAssign(o)) links += '<select class="rider" data-bag="1" aria-label="Partner for this bag">' + riderOptions(riderOf(o), 'No partner') + '</select>';
@@ -546,6 +546,7 @@ document.addEventListener('click', function (e) {
     return;
   }
   if (e.target.closest('button[data-label1]')) { printLabels(true, e.target.closest('.order').dataset.oid); return; }
+  if (e.target.closest('button[data-stickerimg]')) { saveSticker(e.target.closest('.order').dataset.oid); return; }
   if (e.target.closest('button[data-pin]')) { savePin(e.target.closest('.order').dataset.oid); return; }
   var c = e.target.closest('#dateChips .chip'); if (c) { $('dateIn').value = c.dataset.d; render(); }
 });
@@ -554,17 +555,24 @@ $('todayBtn').addEventListener('click', function () { $('dateIn').value = isoDat
 $('tmrBtn').addEventListener('click', function () { var d = new Date(); d.setDate(d.getDate() + 1); $('dateIn').value = isoDate(d); render(); });
 
 var SCAN_BASE = 'https://www.angadi.farm/admin/delivery-scan.html?o=';
+function stickerData(o) {
+  var c = cust(o), qr = '', link = SCAN_BASE + encodeURIComponent(o.order_id || o.orderId);
+  try { qr = AngadiQR.svg(link, { ecc: 'M', border: 1 }); } catch (e) {}
+  return { name: c.name || '', place: areaOf(o), cod: isCOD(o), amount: o.total, qr: qr, qrText: link,
+    items: (o.items || []).map(function (it) { return itemTitle(it) + ' ' + String(qtyLine(it)).replace(/<[^>]*>/g, ''); }) };
+}
+function saveSticker(oid) {
+  var o = ordersForDate($('dateIn').value).find(function (x) { return x.order_id === oid; });
+  if (!o) return;
+  AngadiSticker.saveImage(stickerData(o), 'angadi-sticker-' + String(shortId(oid)).replace(/[^\w-]/g, '') + '.png')
+    .catch(function () { alert('Could not make the sticker image. Please try again.'); });
+}
 function printLabels(narrow, oid) {
   var list = ordersForDate($('dateIn').value).filter(function (o) { return !isUnpaid(o) && !isDelivered(o) && (!oid || o.order_id === oid); });
   if (!list.length) { alert('Nothing to print for this bag.'); return; }
   var mark = function () { if (oid) { var t = tk(oid); if (!t.loaded) { t.loaded = true; saveTicks(); render(); } } }; // single bag printed -> mark labelled
   if (narrow) {
-    AngadiSticker.print(list.map(function (o) {
-      var c = cust(o), qr = '';
-      try { qr = AngadiQR.svg(SCAN_BASE + encodeURIComponent(o.order_id || o.orderId), { ecc: 'M', border: 1 }); } catch (e) {}
-      return { name: c.name || '', place: areaOf(o), cod: isCOD(o), amount: o.total, qr: qr,
-        items: (o.items || []).map(function (it) { return itemTitle(it) + ' ' + String(qtyLine(it)).replace(/<[^>]*>/g, ''); }) };
-    }), mark);
+    AngadiSticker.print(list.map(stickerData), mark);
     return;
   }
   $('labels').innerHTML = list.map(function (o) {

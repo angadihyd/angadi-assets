@@ -39,7 +39,72 @@
         + '</div>' + (b.qr ? '<div class="q">' + b.qr + '</div>' : '') + '</div></div>';
     }).join('');
   }
+  // ── Same sticker as a picture, for label apps on the phone that can only insert an image ──
+  // Drawn on the printer's own dot grid (203 dpi = 8 dots/mm, 400 × 200) and saved at 3×, so QR squares stay sharp.
+  var logo = new Image(); logo.src = '../angadi/icon-512.png';
+  function fit(g, text, max) {
+    text = String(text == null ? '' : text);
+    if (g.measureText(text).width <= max) return text;
+    while (text && g.measureText(text + '…').width > max) text = text.slice(0, -1);
+    return text.trim() + '…';
+  }
+  function bestQr(text, room) { // biggest whole-dot squares that fit; M error correction unless L prints larger
+    var pick = null;
+    ['M', 'L'].forEach(function (ecc) {
+      var q = AngadiQR.build(text, ecc), dot = Math.floor(room / (q.size + 2));
+      if (!pick || dot > pick.dot) pick = { q: q, dot: dot };
+    });
+    return pick;
+  }
+  // b: as in html(), plus qrText (the link itself)
+  function canvas(b) {
+    var K = 3, c = document.createElement('canvas'); c.width = 400 * K; c.height = 200 * K;
+    var g = c.getContext('2d'); g.scale(K, K);
+    var font = function (px, w) { g.font = (w || 700) + ' ' + px + 'px Arial, sans-serif'; };
+    g.fillStyle = '#fff'; g.fillRect(0, 0, 400, 200); g.fillStyle = '#000'; g.textBaseline = 'alphabetic';
+    var x = 16;
+    if (logo.complete && logo.naturalWidth) {
+      g.save(); g.beginPath(); g.rect(x, 7, 48, 38); g.clip(); g.filter = 'grayscale(1) contrast(1.4)';
+      g.drawImage(logo, x - 13, 7 - 9, 74, 74); g.restore(); x += 56;
+    }
+    font(26, 800); g.fillText('ANGADI', x, 36);
+    var px = x + g.measureText('ANGADI').width + 12;
+    font(20); g.textAlign = 'right'; g.fillText(fit(g, b.place, 384 - px), 384, 35); g.textAlign = 'left';
+    g.fillRect(16, 47, 368, 2);
+    var textW = 368;
+    if (b.qrText) {
+      var r = bestQr(b.qrText, 146), side = r.q.size * r.dot, qx = 384 - side, qy = 52 + Math.floor((146 - side) / 2);
+      for (var i = 0; i < r.q.size; i++) for (var j = 0; j < r.q.size; j++) if (r.q.modules[i][j]) g.fillRect(qx + j * r.dot, qy + i * r.dot, r.dot, r.dot);
+      textW = qx - 16 - 4 * r.dot;
+    }
+    font(25); g.fillText(fit(g, b.name, textW), 16, 74);
+    font(15, 800); g.fillText('FREE RANGE', 16, 92);
+    var items = (b.items || []).map(shortName);
+    if (items.length > 3) items = items.slice(0, 2).concat('+ ' + (items.length - 2) + ' more items');
+    font(19, 700); items.forEach(function (t, n) { g.fillText(fit(g, t, textW), 16, 114 + n * 21); });
+    var label = b.cod ? 'COLLECT' : 'PAID';
+    font(17, 800); g.fillText(label, 16, 189); var lw = g.measureText(label).width + 8;
+    font(31, 800); g.fillText('₹' + Number(b.amount || 0).toLocaleString('en-IN'), 16 + lw, 189);
+    return c;
+  }
+  function saveImage(b, fileName) {
+    return new Promise(function (ok, no) { canvas(b).toBlob(function (x) { x ? ok(x) : no(new Error('no image')); }, 'image/png'); }).then(function (blob) {
+      var file = new File([blob], fileName, { type: 'image/png' });
+      var phone = window.matchMedia('(pointer: coarse)').matches;
+      var download = function () {
+        var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fileName;
+        document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+      };
+      // Phones: share menu has "Save Image" → goes to Photos, where the label app can find it.
+      if (phone && navigator.canShare && navigator.canShare({ files: [file] })) {
+        return navigator.share({ files: [file] }).catch(function (e) { if (e.name !== 'AbortError') download(); });
+      }
+      download();
+    });
+  }
   window.AngadiSticker = {
+    canvas: canvas,
+    saveImage: saveImage,
     html: html,
     print: function (list, done) {
       var box = document.getElementById('stickers');
