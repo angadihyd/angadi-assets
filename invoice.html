@@ -114,7 +114,7 @@ function render(o){
   if(o.pay){paid=o.pay.indexOf('paid')===0;payLabel={paid_cash:'Cash',paid_upi:'UPI',paid_online:'Online (Razorpay)',due_cod:'Cash on Delivery'}[o.pay]||'';}
   if(window.PAY_OVERRIDE){paid=PAY_OVERRIDE==='paid';}
   var date=o.placed_at?new Date(o.placed_at).toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric',timeZone:'Asia/Kolkata'}):'';
-  var regs=[BIZ.gstin?'GSTIN: '+esc(BIZ.gstin):'',BIZ.fssai?'FSSAI Lic. No: '+esc(BIZ.fssai):''].filter(Boolean).join(' · ');
+  var regs=['Angadi Authentic Market LLP · LLPIN: ADF-3978 · Registered with limited liability','Plot No 55, 56, G2, Sri Venkata Sai Enclave, Nizampet, Bachupally, Hyderabad 500090',BIZ.gstin?'GSTIN: '+esc(BIZ.gstin):'',BIZ.fssai?'FSSAI Lic. No: '+esc(BIZ.fssai):''].filter(Boolean).join(' · ');
   var rows=items.map(function(i,n){
     return '<tr><td>'+(n+1)+'</td><td>'+esc(i.name)+'</td><td class="num">'+esc(i.qty)+'</td><td class="num">'+inr(i.price)+'</td><td class="num">'+inr(i.price*i.qty)+'</td></tr>';
   }).join('');
