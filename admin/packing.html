@@ -60,6 +60,7 @@ td.num{text-align:right;font-weight:700;white-space:nowrap;} td.pend{text-align:
 .empty{text-align:center;padding:2rem 1rem;color:rgba(246,237,216,.5);font-size:.9rem;}
 .bar{height:8px;border-radius:5px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:.5rem;}
 .bar i{display:block;height:100%;background:var(--green);width:0;transition:width .25s;}
+.rider{background:#1a0c04;border:1px solid var(--border);border-radius:8px;color:var(--cream);font-family:inherit;font-size:.8rem;font-weight:700;padding:.4rem .5rem;}
 #guard{display:none;text-align:center;padding:3rem 1rem;}
 #labels{display:none;}
 .label{border:2px solid #000;border-radius:6px;padding:8px 10px;margin:0 0 8px;break-inside:avoid;color:#000;background:#fff;font-size:13px;line-height:1.35;}
@@ -317,6 +318,7 @@ async function render() {
   if (al) h += '<div class="panel"><h2>Fix before dispatch</h2>' + al + '</div>';
   else h += '<div class="panel"><h2>Fix before dispatch</h2><div class="sub" style="margin:0;">✅ Every order has a pin, address, phone and payment.</div></div>';
   h += cashHtml;
+  h += '<div class="panel noprint" id="split">' + splitHtml() + '</div>';
 
   // Progress
   var totalItems = 0, packedItems = 0, bagsDone = 0, loadedCnt = 0;
@@ -335,7 +337,7 @@ async function render() {
   Object.keys(byArea).sort().forEach(function (a) {
     var arr = byArea[a].sort(function (x, y) { return String(cust(x).slot || '').localeCompare(String(cust(y).slot || '')) || String(cust(x).name).localeCompare(String(cust(y).name)); });
     h += '<div class="area"><h3>' + esc(a) + '</h3><span>' + arr.length + ' bag' + (arr.length === 1 ? '' : 's') + '</span></div>'
-      + '<div class="links noprint" style="margin:0 0 .6rem;"><button type="button" data-rider="' + esc(a) + '">🛵 Send this area to delivery partner</button></div>';
+      + '<div class="links noprint" style="margin:0 0 .6rem;"><button type="button" data-rider="' + esc(a) + '">🛵 Send this area to delivery partner</button><select class="rider" data-area="' + esc(a) + '" aria-label="Partner for ' + esc(a) + '">' + riderOptions(arr.every(function (o) { return riderOf(o) === riderOf(arr[0]); }) ? riderOf(arr[0]) : '', 'Give area to…') + '</select></div>';
     arr.forEach(function (o) { h += orderCard(o); });
   });
   $('out').innerHTML = h;
@@ -361,6 +363,7 @@ function orderCard(o) {
   if (!isDelivered(o) && !isUnpaid(o)) links += '<button type="button" data-label1="1">🏷️ Print label</button>';
   if (!isDelivered(o)) links += '<button type="button" data-pin="1">' + (pin ? '✏️ Change pin' : '➕ Paste pin') + '</button>';
   var noteTxt = c.notes ? '<div class="addr">📝 ' + esc(c.notes) + '</div>' : '';
+  if (!isDelivered(o) && !isUnpaid(o)) links += '<select class="rider" data-bag="1" aria-label="Partner for this bag">' + riderOptions(riderOf(o), 'No partner') + '</select>';
   return '<div class="order' + (allDone ? ' done' : '') + (isDelivered(o) ? ' delivered' : '') + '" data-oid="' + esc(o.order_id) + '">'
     + '<div class="oh"><div><div class="nm">' + esc(c.name || 'Customer') + '</div><div class="oid">' + esc(shortId(o.order_id)) + (ph ? ' · ' + ph : '') + '</div></div><div class="nm">' + money(o.total) + '</div></div>'
     + '<div class="tags">' + tags + '</div>'
@@ -386,16 +389,46 @@ function updateProgress() {
   $('progBar').style.width = (total ? Math.round(packed / total * 100) : 0) + '%';
 }
 
+// ── custom split between delivery partners ───────────────────
+// Saved with the packing ticks, so every phone sees the same split.
+var MAX_RIDERS = 6;
+function riderName(n) { var names = state.ticks._names || {}; return names[n] || 'Partner ' + n; }
+function riderOf(o) { var t = state.ticks[o.order_id]; return t && t.rider ? String(t.rider) : ''; }
+function riderOptions(cur, first) {
+  var h = '<option value="">' + first + '</option>';
+  for (var n = 1; n <= MAX_RIDERS; n++) h += '<option value="' + n + '"' + (String(n) === cur ? ' selected' : '') + '>' + esc(riderName(n)) + '</option>';
+  return h;
+}
+function toSend(list) { return list.filter(function (o) { return !isUnpaid(o) && !isDelivered(o); }); }
+function splitHtml() {
+  var list = toSend(ordersForDate($('dateIn').value)), rows = '', left = 0;
+  list.forEach(function (o) { if (!riderOf(o)) left++; });
+  for (var n = 1; n <= MAX_RIDERS; n++) {
+    var mine = list.filter(function (o) { return riderOf(o) === String(n); });
+    if (!mine.length) continue;
+    var cash = mine.reduce(function (s, o) { return s + (isCOD(o) ? Number(o.total || 0) : 0); }, 0);
+    var areas = mine.map(areaOf).filter(function (a, i, all) { return all.indexOf(a) === i; }).join(', ');
+    rows += '<div class="alert amber"><div class="t"><b>' + esc(riderName(n)) + '</b> · ' + mine.length + ' bag' + (mine.length === 1 ? '' : 's') + ' · collect ' + money(cash)
+      + '<div class="oid">' + esc(areas) + '</div></div>'
+      + '<button type="button" class="btn" data-rename="' + n + '">✏️ Name</button>'
+      + '<button type="button" class="btn wa" data-send="' + n + '">Send</button></div>';
+  }
+  return '<h2>Split between delivery partners</h2>'
+    + (rows || '<div class="sub" style="margin:0;">Choose a partner for each area or bag below.</div>')
+    + (rows && left ? '<div class="sub" style="margin:.4rem 0 0;color:var(--amber);">' + left + ' bag' + (left === 1 ? ' has' : 's have') + ' no partner yet.</div>' : '');
+}
+function drawSplit() { var e = $('split'); if (e) e.innerHTML = splitHtml(); }
+
 // ── delivery partner list ────────────────────────────────────
-function riderText(area) {
+function riderText(title, pick) {
   var date = $('dateIn').value;
-  var list = ordersForDate(date).filter(function (o) { return areaOf(o) === area && !isUnpaid(o) && !isDelivered(o); });
+  var list = toSend(ordersForDate(date)).filter(pick).sort(function (x, y) { return areaOf(x).localeCompare(areaOf(y)); });
   if (!list.length) return '';
-  return '🛵 Angadi delivery — ' + area + ' — ' + date + ' — ' + list.length + ' bag' + (list.length === 1 ? '' : 's') + '\n\n' + list.map(function (o, n) {
+  return '🛵 Angadi delivery — ' + title + ' — ' + date + ' — ' + list.length + ' bag' + (list.length === 1 ? '' : 's') + '\n\n' + list.map(function (o, n) {
     var c = cust(o), ph = phoneOf(o);
     return (n + 1) + ') ' + (c.name || 'Customer') + ' (' + shortId(o.order_id) + ')' + (c.slot ? ' · ' + c.slot : '') + '\n'
       + (ph ? '📞 ' + ph + '\n' : '')
-      + '🏠 ' + (addrText(o) || 'no address written') + '\n'
+      + '🏠 ' + areaOf(o) + ' — ' + (addrText(o) || 'no address written') + '\n'
       + (pinUrl(o) ? '📍 ' + pinUrl(o) : '⚠️ NO PIN — call before going') + '\n'
       + '📦 ' + (o.items || []).map(function (it) { return itemTitle(it) + ' ' + qtyLine(it); }).join(', ') + '\n'
       + (isCOD(o) ? '💰 COLLECT ' + money(o.total) : '✅ Paid')
@@ -440,8 +473,19 @@ async function savePin(orderId) {
 
 // ── events ───────────────────────────────────────────────────
 document.addEventListener('change', function (e) {
+  var area = e.target.dataset.area;
+  if (area != null) { // whole area to one partner
+    ordersForDate($('dateIn').value).forEach(function (o) { if (areaOf(o) === area) tk(o.order_id).rider = e.target.value; });
+    saveTicks();
+    document.querySelectorAll('.order').forEach(function (c) {
+      var sel = c.querySelector('select[data-bag]'), o = state.orders.find(function (x) { return x.order_id === c.dataset.oid; });
+      if (sel && o) sel.value = riderOf(o);
+    });
+    drawSplit(); return;
+  }
   var card = e.target.closest && e.target.closest('.order'); if (!card) return;
   var t = tk(card.dataset.oid);
+  if (e.target.dataset.bag) { t.rider = e.target.value; saveTicks(); drawSplit(); return; }
   if (e.target.dataset.i != null) t.i[e.target.dataset.i] = e.target.checked;
   else if (e.target.dataset.loaded) t.loaded = e.target.checked;
   else return;
@@ -459,8 +503,19 @@ document.addEventListener('click', function (e) {
   }
   if (e.target.closest('#printLabels58')) { printLabels(true); return; }
   if (e.target.closest('#printLabels')) { printLabels(); return; }
+  var rn = e.target.closest('button[data-rename]'); if (rn) {
+    var name = prompt('Delivery partner name', riderName(rn.dataset.rename));
+    if (name == null) return;
+    (state.ticks._names || (state.ticks._names = {}))[rn.dataset.rename] = name.trim().slice(0, 30);
+    saveTicks(); render(); return;
+  }
+  var sb = e.target.closest('button[data-send]'); if (sb) {
+    var n = sb.dataset.send, text = riderText(riderName(n), function (o) { return riderOf(o) === n; });
+    if (text) window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
+    return;
+  }
   var rb = e.target.closest('button[data-rider]'); if (rb) {
-    var msg = riderText(rb.dataset.rider);
+    var area = rb.dataset.rider, msg = riderText(area, function (o) { return areaOf(o) === area; });
     if (!msg) { alert('No paid, undelivered bags in this area.'); return; }
     window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank', 'noopener'); // you pick the rider in WhatsApp
     return;
